@@ -65,8 +65,18 @@ function prepareFloor() {
       count++;
     }
   }
+  $("show-heat").disabled = !count;
+  $("floor-focus").disabled = !count;
+  $("floor-all").disabled = !count;
+  $("floor-view-status").hidden = !count;
+  $("floor-canvas").hidden = !count;
+  $("floor-unavailable").hidden = Boolean(count);
   if (!count) {
-    $("floor-note").textContent = "没有可显示的平面坐标：请检查映射、有效区域和检测结果。";
+    $("show-heat").checked = false;
+    const calibrated = cards.some(card => card.camera.calibrated);
+    $("floor-note").textContent = calibrated
+      ? "已提供平面标定，但本次结果没有有效的地面投影。请检查有效区域和检测结果。"
+      : "当前录像未做平面标定，共同平面热力图不可用。";
     return;
   }
   floorBounds = bounds; fullFloorBounds = bounds.slice();
@@ -188,7 +198,6 @@ function setupZones() {
   };
   const refreshFloorBounds=bounds=>{
     floorBounds=bounds;heatCells=null;
-    if($("show-heat").checked)computeHeat();
     drawFloor(Number($("seek").value));
   };
   $("floor-focus").onclick=()=>{
@@ -217,7 +226,7 @@ function setupZones() {
     const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
     const link=document.createElement("a");link.href=url;link.download="walkflows-region-flows.json";link.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
-  $("show-heat").onchange=()=>{if($("show-heat").checked)computeHeat();drawFloor(Number($("seek").value));};
+  $("show-heat").onchange=()=>drawFloor(Number($("seek").value));
   $("event-export").onclick=()=>{
     const payload={schema_version:1,project:manifest.name,scope:"camera-local consecutive-frame region boundary candidates; not deduplicated; full recording",provenance:manifest.provenance,zones,events:zoneEvents};
     const url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:"application/json"}));
@@ -278,7 +287,8 @@ function drawFloor(time) {
   const [xmin,ymin,xmax,ymax] = floorBounds, dx = Math.max(xmax-xmin,0.1), dy = Math.max(ymax-ymin,0.1);
   const scale = Math.min((w-48)/dx,(h-48)/dy), ox=(w-dx*scale)/2, oy=(h-dy*scale)/2;
   ctx.fillStyle="#64748b"; ctx.font="12px system-ui"; ctx.fillText("场景坐标（未验证）",12,17);
-  if($("show-heat").checked && heatCells) {
+  if($("show-heat").checked) {
+    computeHeat();
     const peak=Math.max(...heatCells);
     if(peak) for(let gy=0;gy<30;gy++)for(let gx=0;gx<30;gx++){
       const count=heatCells[gy*30+gx];if(!count)continue;
