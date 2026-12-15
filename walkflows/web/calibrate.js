@@ -59,6 +59,9 @@ function paint() {
     ctx.beginPath();corners.forEach((p,i)=>{const x=ox+p[0]*scale,y=oy+p[1]*scale;i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
     ctx.strokeStyle="#ffbf40";ctx.lineWidth=2;ctx.stroke();
   }
+  if(groundSuggestions?.target===current.id){
+    paintMatchSupport(ctx, "target", view, w, h);
+  }
   if(groundSuggestions && groundSuggestions.target===current.id && $("match-details").open){
     groundSuggestions.matches.forEach((pair,i)=>{
       const x=ox+pair.target[0]*scale,y=oy+pair.target[1]*scale;
@@ -105,6 +108,14 @@ function render() {
   else $("coverage-status").textContent=data().coverage_polygon?"已绘制 "+data().coverage_polygon.length+" 个顶点；请核验地面范围。":"尚未绘制地面区域。";
   updateView();
 }
+function analysisViewSide(camera){
+  const roi=camera.analysis_roi;
+  const half=Math.floor(camera.width/2);
+  if(!roi || roi[1]!==0 || roi[3]!==camera.height)return "full";
+  if(roi[0]===0 && roi[2]===half)return "left";
+  if(roi[0]===half && roi[2]===camera.width-half)return "right";
+  return "full";
+}
 function updateView() {
   if(!current)return;
   const side=$("view-side").value, view=viewRect(current.width,current.height,side);
@@ -124,7 +135,10 @@ function updateView() {
   if(hidden) $("view-warning").textContent+=" 当前有 "+hidden+" 个已保存顶点在显示范围外，请切回完整画面检查。";
   paint();
 }
-$("view-side").onchange=updateView;
+$("view-side").onchange=()=>{
+  if(typeof clearGroundSuggestions==="function")clearGroundSuggestions();
+  updateView();
+};
 function choose() {
   if(current) saveDraft();
   if(typeof clearGroundSuggestions==="function")clearGroundSuggestions();
@@ -139,8 +153,7 @@ function choose() {
   updateRectangleStatus();pending=null;$("image-point").textContent="在画面中选择一个地面点。";$("feedback").textContent="";
   $("video-error").textContent="";$("time").value=0;$("time-label").value="0.00 秒";
   $("video").src="/video/"+encodeURIComponent(current.id)+"?v="+encodeURIComponent(current.video_revision);
-  const roi=current.analysis_roi;
-  $("view-side").value=roi && roi[0]===0 && roi[1]===0 && roi[2]===Math.floor(current.width/2) && roi[3]===current.height?"left":"full";
+  $("view-side").value=analysisViewSide(current);
   updateView();render();
 }
 $("click-image").addEventListener("click", event => {

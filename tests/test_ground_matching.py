@@ -2,7 +2,7 @@ import unittest
 import cv2
 import numpy as np
 
-from walkflows.ground_matching import suggest_ground_matches, alignment_preview
+from walkflows.ground_matching import suggest_ground_matches, alignment_preview, local_match_support
 
 class GroundMatchingTest(unittest.TestCase):
     def test_matches_common_plane_and_preserves_coordinate_direction(self):
@@ -49,6 +49,15 @@ class GroundMatchingTest(unittest.TestCase):
             self.assertEqual(suggest_ground_matches(blank,blank,polygon,polygon)["algorithm"],"sift")
             fallback.assert_not_called()
 
+    def test_local_support_hides_clustered_match_hulls(self):
+        search = [[0, 0], [299, 0], [299, 249], [0, 249]]
+        matches = [{"reference":[x, y], "target":[x+5, y+4]} for x, y in
+                   [(40, 40), (49, 40), (49, 49), (40, 49), (43, 44), (44, 46)]]
+        result = local_match_support(matches, search, search)
+        self.assertEqual(result["status"], "insufficient_spread")
+        self.assertNotIn("hulls", result)
+        self.assertLess(result["search_area_fractions"]["reference"], 0.005)
+
     def test_local_endpoint_returns_candidates_and_rejects_cross_origin(self):
         import json
         import tempfile
@@ -70,7 +79,7 @@ class GroundMatchingTest(unittest.TestCase):
                 writer=cv2.VideoWriter(str(path),cv2.VideoWriter_fourcc(*"MJPG"),5,(320,240))
                 if not writer.isOpened():self.skipTest("MJPG unavailable")
                 for _ in range(3):writer.write(im)
-                writer.release();cameras.append({"id":cid,"path":str(path)})
+                writer.release();cameras.append({"id":cid,"path":str(path),"analysis_roi":[160,0,160,240]})
             config=root/"project.json";config.write_text(json.dumps({"name":"demo","cameras":cameras}))
             server=ThreadingHTTPServer(("127.0.0.1",0),make_calibration_handler(build_project(config)))
             thread=threading.Thread(target=server.serve_forever,daemon=True);thread.start()
@@ -88,6 +97,23 @@ class GroundMatchingTest(unittest.TestCase):
                 self.assertGreaterEqual(len(result["matches"]),4)
                 self.assertIn(result["alignment_preview"]["status"],("preview","excessive_extrapolation"))
                 np.testing.assert_allclose(result["matches"][0]["plane"],result["matches"][0]["reference"],atol=1e-6)
+                preview = {"mode":"search_preview","reference":"a","target":"b",
+                           "reference_frame":0,"target_frame":0}
+                request=urllib.request.Request(base+"/ground-match",data=json.dumps(preview).encode(),
+                                               headers={"Content-Type":"application/json","Origin":base})
+                with urllib.request.urlopen(request) as response: observation=json.load(response)
+                self.assertEqual(observation["mode"],"search_preview")
+                self.assertEqual(observation["status"],"candidates")
+                support=observation["local_support"]
+                self.assertEqual(support["status"],"broader_support")
+                self.assertNotIn("reference_seed",observation)
+                self.assertNotIn("alignment_preview",observation)
+                for pair in observation["matches"]:
+                    self.assertNotIn("plane",pair)
+                    for side in ("reference","target"):
+                        x,y=pair[side]
+                        self.assertTrue(160<=x<320 and 80<=y<240)
+                    np.testing.assert_allclose(np.asarray(pair["target"])-pair["reference"],[7,5],atol=2)
                 request=urllib.request.Request(base+"/ground-match",data=body,headers={"Origin":"http://example.org"})
                 with self.assertRaises(urllib.error.HTTPError) as bad:urllib.request.urlopen(request)
                 self.assertEqual(bad.exception.code,403)

@@ -1,19 +1,32 @@
 "use strict";
-let matchSnapshot=null;
+let matchSnapshot=null, matchGeneration=0, matching=false;
 function clearGroundSuggestions(){
-  groundSuggestions=null;matchSnapshot=null;
-  const list=$("match-list");if(list)list.replaceChildren();
-  if($("match-apply"))$("match-apply").disabled=true;
-  if($("match-status"))$("match-status").textContent="选择参考相机及两路地面区域后寻找候选。";
-  if($("match-reference-canvas"))paintMatchReference();
+  groundSuggestions=null;matchSnapshot=null;matchGeneration++;
+  $("match-list").replaceChildren();
+  $("match-details").hidden=true;
+  $("match-details").open=false;
+  $("match-apply").disabled=true;
+  $("match-status").textContent=cameras.length>1 ? "可直接生成预览，也可圈选指定地面后再找。":"跨镜预览需要至少两路相机。";
+  paintMatchReference();
 }
 function matchReferenceCamera(){return cameras.find(c=>c.id===$("match-reference").value);}
+function paintMatchSupport(ctx, side, view, width, height){
+  const hull=groundSuggestions?.local_support?.hulls?.[side];
+  if(!hull)return;
+  ctx.beginPath();
+  hull.forEach((p,i)=>{
+    const [x,y]=imageToCanvas(p,view,width,height);
+    i ? ctx.lineTo(x,y) : ctx.moveTo(x,y);
+  });
+  ctx.closePath();
+  ctx.fillStyle="rgba(255,173,29,.28)";ctx.fill();
+  ctx.strokeStyle="#ffb51b";ctx.lineWidth=3;ctx.stroke();
+}
 function paintMatchReference(){
   const camera=matchReferenceCamera(),canvas=$("match-reference-canvas");
   if(!camera || !canvas)return;
-  const roi=camera.analysis_roi;
-  const side=roi && roi[0]===0 && roi[1]===0 && roi[2]===Math.floor(camera.width/2) && roi[3]===camera.height?"left":"full";
-  const view=viewRect(camera.width,camera.height,side),video=$("match-video"),stage=canvas.parentElement;
+  const view=viewRect(camera.width,camera.height,analysisViewSide(camera));
+  const video=$("match-video"),stage=canvas.parentElement;
   stage.style.aspectRatio=view.width+" / "+view.height;
   const width=canvas.clientWidth,height=canvas.clientHeight;if(!width||!height)return;
   canvas.width=width*devicePixelRatio;canvas.height=height*devicePixelRatio;
@@ -23,6 +36,7 @@ function paintMatchReference(){
   const points=byCamera.get(camera.id)?.coverage_polygon||[];
   if(points.length>1){ctx.beginPath();points.forEach((p,i)=>{const [x,y]=imageToCanvas(p,view,width,height);i?ctx.lineTo(x,y):ctx.moveTo(x,y);});
     ctx.closePath();ctx.strokeStyle="#49aaff";ctx.lineWidth=2;ctx.stroke();}
+  if(groundSuggestions?.reference===camera.id)paintMatchSupport(ctx, "reference", view, width, height);
   if(groundSuggestions && groundSuggestions.reference===camera.id &&
      groundSuggestions.alignment_preview?.status==="preview") {
     const outline=groundSuggestions.alignment_preview.target_in_reference;
@@ -44,64 +58,123 @@ function setupGroundMatching(){
   const select=$("match-reference");select.replaceChildren();
   cameras.forEach(c=>{const option=document.createElement("option");option.value=c.id;option.textContent=c.id;select.append(option);});
   if(current && cameras.length>1)select.value=cameras.find(c=>c.id!==current.id)?.id||current.id;
+  select.disabled=cameras.length<2;
   select.onchange=changeMatchReference;
-  $("match-video").onloadedmetadata=()=>{const t=Number($("match-reference-time").value);if(Number.isFinite(t))$("match-video").currentTime=Math.max(0,Math.min(t,$("match-video").duration||0));paintMatchReference();};
-  $("match-reference-time").oninput=()=>{clearGroundSuggestions();const t=Number($("match-reference-time").value);
-    if(Number.isFinite(t)&&t>=0&&Number.isFinite($("match-video").duration))$("match-video").currentTime=Math.min(t,Math.max(0,$("match-video").duration-.001));paint();};
+  $("match-video").onloadedmetadata=()=>{seekMatchReference();paintMatchReference();};
+  $("match-reference-time").oninput=()=>{clearGroundSuggestions();seekMatchReference();paint();};
   window.addEventListener("resize",paintMatchReference);
   $("match-details").ontoggle=()=>{paint();paintMatchReference();};
+  updateMatchButtons();
   changeMatchReference();
 }
-function matchingInputs(){
+function seekMatchReference(){
+  const seconds=Number($("match-reference-time").value),video=$("match-video");
+  if(Number.isFinite(seconds)&&seconds>=0&&Number.isFinite(video.duration))
+    video.currentTime=Math.min(seconds,Math.max(0,video.duration-.001));
+}
+function updateMatchButtons(){
+  for(const id of ["match-auto","match-find"])$(id).disabled=matching || cameras.length<2;
+}
+function frameNear(seconds, camera, video){
+  const frames=camera.frames || Math.round(video.duration*camera.fps);
+  if(!Number.isFinite(seconds)||seconds<0||!Number.isFinite(frames)||frames<1||seconds>video.duration)
+    throw Error("请选择视频时长内的时间。");
+  return Math.min(frames-1,Math.floor(seconds*camera.fps+1e-6));
+}
+function matchingInputs(mode){
   const ref=matchReferenceCamera(),target=current;
   if(!ref||!target||ref.id===target.id)throw Error("请选择与当前相机不同的参考相机。");
-  const referenceData=byCamera.get(ref.id),targetData=byCamera.get(target.id);
-  if(!referenceData?.coverage_polygon || !targetData?.coverage_polygon)throw Error("请先分别为参考相机和当前相机完成地面区域圈选。");
-  if(coverage||rectangle||coverageDrafts.get(ref.id)||drafts.get(ref.id))throw Error("请先完成或取消两路正在绘制的区域。");
-  if(referenceData.image_points.length>0 && referenceData.image_points.length<4)
+  const refVideo=$("match-video"),targetVideo=$("video");
+  if(!refVideo.videoWidth||!targetVideo.videoWidth)throw Error("请等两路视频加载后再预览。");
+  const refTime=$("match-reference-time"),targetTime=$("time");
+  if(!refTime.value.trim())throw Error("请填写参考视频时间。");
+  const payload={mode,reference:ref.id,target:target.id,
+    reference_frame:frameNear(Number(refTime.value),ref,refVideo),
+    target_frame:frameNear(Number(targetTime.value),target,targetVideo)};
+  if(mode==="search_preview")return payload;
+
+  const reference=byCamera.get(ref.id),targetData=byCamera.get(target.id);
+  if(!reference?.coverage_polygon||!targetData?.coverage_polygon)
+    throw Error("请先分别圈出两路画面中的地面区域。");
+  if(coverage||rectangle||coverageDrafts.get(ref.id)||drafts.get(ref.id))
+    throw Error("请先完成或取消两路正在绘制的区域。");
+  if(reference.image_points.length>0&&reference.image_points.length<4)
     throw Error("参考相机已有对应点不足四个，请补全或移除后再寻找。");
-  const seconds=Number($("match-reference-time").value);
-  if(!Number.isFinite(seconds)||seconds<0||!Number.isFinite(ref.fps)||!Number.isFinite(target.fps))throw Error("参考时间或视频帧率无效。");
-  if(!$("video").videoWidth)throw Error("当前视频尚未加载完成。");
-  return {reference:ref.id,target:target.id,
-    reference_frame:Math.floor(seconds*ref.fps+1e-6),
-    target_frame:Math.floor(Number($("video").currentTime)*target.fps+1e-6),
-    reference_polygon:referenceData.coverage_polygon,target_polygon:targetData.coverage_polygon,
-    reference_points:referenceData.image_points,plane_points:referenceData.plane_points,
-    coordinate_system:referenceData.coordinate_system||null};
+  return {...payload,reference_polygon:reference.coverage_polygon,target_polygon:targetData.coverage_polygon,
+    reference_points:reference.image_points,plane_points:reference.plane_points,
+    coordinate_system:reference.coordinate_system||null};
 }
-$("match-find").onclick=async()=>{
-  let payload;
-  try{payload=matchingInputs();}catch(error){$("match-status").textContent=error.message;return;}
-  clearGroundSuggestions();$("match-find").disabled=true;$("match-status").textContent="正在比较两路地面画面…";
-  const snapshot=JSON.stringify(payload);
+function matchSupportText(result){
+  const support=result.local_support;
+  if(result.status!=="candidates")return "暂未找到可靠的共同特征。试试更清楚的帧，或换一对拍到同一块地面的相机。";
+  if(support.status==="insufficient_spread")return "找到了匹配点，但分布太集中，无法给出区域预览。可圈选两路都看得见的地面帮助匹配。";
+  const format=value=>new Intl.NumberFormat("zh-CN",{style:"percent",maximumFractionDigits:1}).format(value);
+  const {reference,target}=support.search_area_fractions;
+  const label=support.status==="local_support"?"仅有局部匹配支撑。":"找到分布较广的共同特征。";
+  return label+" 橙色区域占搜索范围的 "+format(reference)+"（参考）和 "+format(target)+"（当前）。请核对两侧是否为同一块地面。";
+}
+function showMatchList(result, allowSelection){
+  const list=$("match-list");
+  $("match-details").hidden=false;
+  result.matches.forEach((pair,i)=>{
+    const label=document.createElement(allowSelection?"label":"div");
+    if(allowSelection){
+      const input=document.createElement("input");
+      input.type="checkbox";input.value=String(i);
+      input.onchange=()=>{$("match-apply").disabled=list.querySelectorAll("input:checked").length<4;};
+      label.append(input);
+    }
+    label.append(document.createTextNode(" "+(i+1)+" · 参考 ("+pair.reference.map(x=>x.toFixed(0)).join(", ")+") → 当前 ("+pair.target.map(x=>x.toFixed(0)).join(", ")+")"));
+    list.append(label);
+  });
+}
+async function runGroundMatch(mode){
+  clearGroundSuggestions();
+  const generation=matchGeneration;
+  const auto=mode==="search_preview";
   try{
+    const snapshot=JSON.stringify(matchingInputs(mode));
+    if(auto){
+      $("view-side").value=analysisViewSide(current);
+      updateView();
+    }
+    paint();
+    matching=true;
+    updateMatchButtons();
+    $("match-status").textContent="正在比较两路画面…";
     const response=await fetch("/ground-match",{method:"POST",headers:{"Content-Type":"application/json"},body:snapshot});
-    if(!response.ok)throw Error("匹配服务返回 "+response.status+"；请检查视频和地面范围。");
+    if(generation!==matchGeneration)return;
+    if(!response.ok)throw Error(response.status===429?"另一次匹配正在运行，请稍后重试。":"匹配服务未能读取这两帧，请检查视频和时间。");
     const result=await response.json();
-    if(JSON.stringify(matchingInputs())!==snapshot)throw Error("相机、时间或标注已变化，请重新寻找。");
-    if(result.status!=="candidates" || result.matches.length<4){
+    if(generation!==matchGeneration)return;
+    if(JSON.stringify(matchingInputs(mode))!==snapshot)throw Error("相机、时间或标注已变化，请重新生成预览。");
+    if(auto)$("match-status").textContent=matchSupportText(result);
+    else if(result.status!=="candidates"){
       const counts="区域内特征 "+result.reference_features+" / "+result.target_features+"，初始匹配 "+(result.tentative_matches||0)+"，几何内点 "+(result.inliers||0)+"。";
       const fallback=result.fallback_status==="model_not_installed"?"增强匹配模型尚未安装。":"";
-      $("match-status").textContent="暂未产生足够候选（"+result.status+"）。"+counts+fallback+" 两个画面有重叠也可能因纹理、遮挡、视角变化或算法限制而失败；可调整区域或画面时间后重试。";return;
+      $("match-status").textContent="圈选区域内暂未找到足够的候选。"+counts+fallback+"可调整地面范围或换一帧重试。";
     }
-    groundSuggestions=result;matchSnapshot=snapshot;
-    const mode=result.plane_mode==="reference_image"?"参考画面像素相对坐标，非米制":"参考相机已有坐标";
-    const preview=result.alignment_preview?.status==="preview"?"橙线为区域对齐预览；":(result.alignment_preview?.status==="excessive_extrapolation"?"\u5339\u914d\u70b9\u8986\u76d6\u4e0d\u8db3\uff0c\u5df2\u9690\u85cf\u5b8c\u6574\u533a\u57df\u8f6e\u5ed3\uff1b":"无法生成稳定的区域预览；");
-    const alignment=result.alignment_preview;
-    const extrapolation=alignment?.outside_control_hull_vertices ? " "+alignment.outside_control_hull_vertices+"/"+alignment.polygon_vertices+" \u4e2a\u8fb9\u754c\u70b9\u8d85\u51fa\u5339\u914d\u8303\u56f4\uff0c\u5916\u63a8\u53ef\u80fd\u5931\u771f\u3002" : "";
-    $("match-status").textContent=preview+extrapolation+"找到 "+result.matches.length+" 对候选（"+mode+"，"+(result.algorithm||"sift")+"）。预览未验证，应用前请展开并核对匹配点。";
-    const list=$("match-list");list.replaceChildren();
-    result.matches.forEach((pair,i)=>{const label=document.createElement("label"),input=document.createElement("input");
-      input.type="checkbox";input.value=String(i);input.onchange=()=>{$("match-apply").disabled=list.querySelectorAll("input:checked").length<4;};
-      label.append(input,document.createTextNode(" "+(i+1)+" · 参考 ("+pair.reference.map(x=>x.toFixed(0)).join(", ")+") → 当前 ("+pair.target.map(x=>x.toFixed(0)).join(", ")+")"));list.append(label);});
+    if(result.status!=="candidates")return;
+    groundSuggestions=result;
+    if(!auto){
+      matchSnapshot=snapshot;
+      const preview=result.alignment_preview?.status==="preview"?"橙线是区域对齐预览。":"匹配点覆盖不足，未显示完整区域轮廓。";
+      $("match-status").textContent=preview+" 找到 "+result.matches.length+" 对候选。请展开核对同一地面上的点。";
+    }
+    showMatchList(result,!auto);
     paint();paintMatchReference();
-  }catch(error){$("match-status").textContent=error.message||"匹配失败。";}
-  finally{$("match-find").disabled=false;}
-};
+  }catch(error){
+    if(generation===matchGeneration)$("match-status").textContent=error.message||"匹配失败。";
+  }finally{
+    matching=false;
+    updateMatchButtons();
+  }
+}
+$("match-auto").onclick=()=>runGroundMatch("search_preview");
+$("match-find").onclick=()=>runGroundMatch("manual_regions");
 $("match-apply").onclick=()=>{
   try{
-    if(!groundSuggestions||JSON.stringify(matchingInputs())!==matchSnapshot)throw Error("相机、时间或标注已变化，请重新寻找。");
+    if(!groundSuggestions||groundSuggestions.mode!=="manual_regions"||JSON.stringify(matchingInputs("manual_regions"))!==matchSnapshot)throw Error("相机、时间或标注已变化，请重新寻找。");
     const indexes=Array.from($("match-list").querySelectorAll("input:checked"),x=>Number(x.value));
     if(indexes.length<4)throw Error("请至少选择四对可信地面候选。");
     if(data().image_points.length && !confirm("当前相机已有对应点。应用候选会替换这些对应点，保留地面区域。继续吗？"))return;

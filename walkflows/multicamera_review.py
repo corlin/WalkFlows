@@ -159,7 +159,8 @@ def make_handler(directory, preview_dir=None, display_name=None):
         _ground_match_guard=__import__("threading").BoundedSemaphore(1)
         def do_POST(self):
             from walkflows.ground_matching import handle_match_request
-            handle_match_request(self,{c["id"]:paths["/video/"+c["id"]] for c in cameras})
+            handle_match_request(self,{c["id"]:paths["/video/"+c["id"]] for c in cameras},
+                                 {c["id"]:c["analysis_roi"] for c in cameras})
 
         def translate_path(self, path):
             return str(paths.get(urlsplit(path).path, WEB / "__not_found__"))
@@ -238,7 +239,8 @@ def make_calibration_handler(project, preview_dir=None):
         _ground_match_guard=__import__("threading").BoundedSemaphore(1)
         def do_POST(self):
             from walkflows.ground_matching import handle_match_request
-            handle_match_request(self,{c["id"]:paths["/video/"+c["id"]] for c in cameras})
+            handle_match_request(self,{c["id"]:paths["/video/"+c["id"]] for c in cameras},
+                                 {c["id"]:c["analysis_roi"] for c in cameras})
 
         def translate_path(self, path):
             return str(paths.get(urlsplit(path).path, WEB / "__not_found__"))

@@ -224,7 +224,39 @@ def alignment_preview(matches, target_polygon, reference_shape):
         return {"status":"unavailable"}
 
 
-def handle_match_request(handler, cameras):
+def _preview_search_polygon(image, roi):
+    """Search the lower part of the configured analysis view in native pixels."""
+    height, width = image.shape[:2]
+    x, y, w, h = roi or (0, 0, width, height)
+    if x + w > width or y + h > height or w < 2 or h < 4:
+        raise ValueError("invalid analysis view for preview")
+    top = y + h // 3
+    return [[x, top], [x+w-1, top], [x+w-1, y+h-1], [x, y+h-1]]
+
+
+def local_match_support(matches, reference_search, target_search):
+    """Summarize the spatial spread of displayed matches in both images."""
+    hulls = {}
+    fractions = {}
+    for side, search in (("reference", reference_search), ("target", target_search)):
+        if len(matches) < 3:
+            fractions[side] = 0.0
+            continue
+        points = np.asarray([pair[side] for pair in matches], dtype=np.float32)
+        hull = cv2.convexHull(points).reshape(-1, 2)
+        area = cv2.contourArea(hull)
+        search_area = cv2.contourArea(np.asarray(search, dtype=np.float32))
+        fractions[side] = area / search_area
+        hulls[side] = hull.tolist()
+    smallest = min(fractions.values())
+    # Candidate hulls are evidence of image overlap, not verified ground.
+    if len(matches) < 6 or smallest < 0.005:
+        return {"status":"insufficient_spread", "search_area_fractions":fractions}
+    return {"status":"local_support" if smallest < 0.05 else "broader_support",
+            "search_area_fractions":fractions, "hulls":hulls}
+
+
+def handle_match_request(handler, cameras, analysis_rois):
     """Read-only matching for explicitly exposed cameras, bounded and same-origin."""
     import json
     from urllib.parse import urlsplit
@@ -264,43 +296,64 @@ def handle_match_request(handler, cameras):
                 if not ok:raise ValueError("cannot decode frame")
                 return frame
             finally:cap.release()
+        mode = request.get("mode", "manual_regions")
+        if mode not in ("search_preview", "manual_regions"):
+            raise ValueError("invalid match mode")
         reference=frame_for(ref,request["reference_frame"])
         target_frame=frame_for(target,request["target_frame"])
-        for key in ("reference_polygon","target_polygon"):
-            if not isinstance(request.get(key),list) or len(request[key])>256:
-                raise ValueError("invalid polygon")
-        result=suggest_ground_matches(reference,target_frame,request["reference_polygon"],request["target_polygon"])
-        result["alignment_preview"]=alignment_preview(result["matches"],request["target_polygon"],reference.shape)
-        reference_points=request.get("reference_points",[])
-        plane_points=request.get("plane_points",[])
-        if reference_points or plane_points:
-            from walkflows.plane_calibration import fit_homography
-            mapping=fit_homography(reference_points,plane_points)["homography"]
-            result["plane_mode"]="existing_reference"
-            result["reference_seed"]=None
+        if mode == "search_preview":
+            ref_search = _preview_search_polygon(reference, analysis_rois[ref])
+            tgt_search = _preview_search_polygon(target_frame, analysis_rois[target])
+            result = suggest_ground_matches(reference, target_frame, ref_search, tgt_search)
+            # Subpixel keypoints may straddle a pixel-mask boundary.
+            searches = {"reference":ref_search, "target":tgt_search}
+            result["matches"] = [pair for pair in result["matches"] if all(
+                polygon[0][0] <= pair[side][0] <= polygon[2][0]
+                and polygon[0][1] <= pair[side][1] <= polygon[2][1]
+                for side, polygon in searches.items())]
+            result["local_support"] = local_match_support(result["matches"], ref_search, tgt_search)
         else:
-            polygon=np.asarray(request["reference_polygon"],dtype=np.float64)
-            seeds=polygon.tolist()
-            if len(seeds)==3:seeds.append(polygon.mean(axis=0).tolist())
-            from walkflows.plane_calibration import fit_homography
-            mapping=fit_homography(seeds,seeds)["homography"]
-            result["plane_mode"]="reference_image"
-            result["reference_seed"]={"image_points":seeds,"plane_points":seeds}
-        if result["matches"]:
-            points=np.asarray([item["reference"] for item in result["matches"]],np.float64)
-            m=np.asarray(mapping,dtype=np.float64)
-            raw=np.column_stack((points,np.ones(len(points))))@m.T
-            scales=np.linalg.norm(m[2])*np.linalg.norm(np.column_stack((points,np.ones(len(points)))),axis=1)
-            safe=(np.abs(raw[:,2])>1e-12*scales)
-            if not safe.all():raise ValueError("reference mapping near projective horizon")
-            world=raw[:,:2]/raw[:,2,None]
-            if not np.isfinite(world).all():raise ValueError("invalid reference projection")
-            for pair,xy in zip(result["matches"],world):pair["plane"]=xy.tolist()
-        result.update(reference=ref,target=target,reference_frame=request["reference_frame"],target_frame=request["target_frame"])
+            result = _manual_region_matches(reference, target_frame, request)
+        result.update(reference=ref,target=target,reference_frame=request["reference_frame"],
+                      target_frame=request["target_frame"],mode=mode)
         body=json.dumps(result,ensure_ascii=False,allow_nan=False).encode("utf-8")
         handler.send_response(200);handler.send_header("Content-Type","application/json; charset=utf-8")
         handler.send_header("Content-Length",str(len(body)));handler.end_headers();handler.wfile.write(body)
-    except (ValueError,KeyError,TypeError,cv2.error,json.JSONDecodeError) as exc:
+    except (ValueError,KeyError,TypeError,cv2.error) as exc:
         handler.send_error(400,str(exc))
     finally:
         guard.release()
+
+
+def _manual_region_matches(reference, target, request):
+    from walkflows.plane_calibration import fit_homography
+
+    for key in ("reference_polygon","target_polygon"):
+        if not isinstance(request.get(key),list) or len(request[key])>256:
+            raise ValueError("invalid polygon")
+    result=suggest_ground_matches(reference,target,request["reference_polygon"],request["target_polygon"])
+    result["alignment_preview"]=alignment_preview(result["matches"],request["target_polygon"],reference.shape)
+    reference_points=request.get("reference_points",[])
+    plane_points=request.get("plane_points",[])
+    if reference_points or plane_points:
+        mapping=fit_homography(reference_points,plane_points)["homography"]
+        result["plane_mode"]="existing_reference"
+        result["reference_seed"]=None
+    else:
+        polygon=np.asarray(request["reference_polygon"],dtype=np.float64)
+        seeds=polygon.tolist()
+        if len(seeds)==3:seeds.append(polygon.mean(axis=0).tolist())
+        mapping=fit_homography(seeds,seeds)["homography"]
+        result["plane_mode"]="reference_image"
+        result["reference_seed"]={"image_points":seeds,"plane_points":seeds}
+    if result["matches"]:
+        points=np.asarray([item["reference"] for item in result["matches"]],np.float64)
+        m=np.asarray(mapping,dtype=np.float64)
+        raw=np.column_stack((points,np.ones(len(points))))@m.T
+        scales=np.linalg.norm(m[2])*np.linalg.norm(np.column_stack((points,np.ones(len(points)))),axis=1)
+        safe=(np.abs(raw[:,2])>1e-12*scales)
+        if not safe.all():raise ValueError("reference mapping near projective horizon")
+        world=raw[:,:2]/raw[:,2,None]
+        if not np.isfinite(world).all():raise ValueError("invalid reference projection")
+        for pair,xy in zip(result["matches"],world):pair["plane"]=xy.tolist()
+    return result
