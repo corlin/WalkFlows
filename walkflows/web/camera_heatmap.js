@@ -3,12 +3,39 @@
 const HEAT_COLUMNS = 16;
 const HEAT_ROWS = 12;
 
+function heatFrameEdge(camera, time) {
+  return Math.max(0, Math.min(camera.frames, Math.ceil(time * camera.fps - 1e-8)));
+}
+
+function cameraHeatWindows(camera, from, to, compareFrom = null) {
+  if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to > camera.duration_seconds || to <= from) {
+    throw Error("请输入有效时段，范围为 0–" + camera.duration_seconds.toFixed(3) + " 秒。");
+  }
+  const first = heatFrameEdge(camera, from);
+  const last = heatFrameEdge(camera, to);
+  if (last <= first) throw Error("该时段未包含视频帧，请扩大范围。");
+  const windows = [[first, last]];
+  if (compareFrom !== null) {
+    if (!Number.isFinite(compareFrom) || compareFrom < to) {
+      throw Error("对比时段须从时段 A 结束后开始。");
+    }
+    const compareFirst = heatFrameEdge(camera, compareFrom);
+    const compareLast = compareFirst + last - first;
+    if (compareLast > camera.frames) {
+      throw Error("对比时段会超出录像末尾，请提前开始或缩短时段 A。");
+    }
+    windows.push([compareFirst, compareLast]);
+  }
+  return windows;
+}
+
 function cameraHeatmap(frames, camera, start, end) {
-  const {fps, width, height} = camera;
-  const bounds = camera.analysis_roi || [0, 0, width, height];
+  return heatmapForFrames(frames, camera, heatFrameEdge(camera, start), heatFrameEdge(camera, end));
+}
+
+function heatmapForFrames(frames, camera, first, last) {
+  const bounds = camera.analysis_roi || [0, 0, camera.width, camera.height];
   const [left, top, w, h] = bounds;
-  const edge = time => Math.max(0, Math.min(camera.frames, Math.ceil(time * fps - 1e-8)));
-  const first = edge(start), last = edge(end);
   const cells = Array.from({length: HEAT_COLUMNS * HEAT_ROWS}, () => ({count: 0, frame: null}));
   let observations = 0, excluded = 0;
   for (const [frame, rows] of frames) {
@@ -37,48 +64,46 @@ function cameraHeatmap(frames, camera, start, end) {
   return {bounds, cells, observations, excluded, frameCount: Math.max(0, last - first)};
 }
 
+function largestHeatChanges(before, after) {
+  const changes = before.cells.map((cell, index) => {
+    const a = 100 * cell.count / before.frameCount;
+    const b = 100 * after.cells[index].count / after.frameCount;
+    return {index, a, b, delta: b - a};
+  });
+  return [
+    ...changes.filter(change => change.delta > 0).sort((a, b) => b.delta - a.delta || a.index - b.index).slice(0, 2),
+    ...changes.filter(change => change.delta < 0).sort((a, b) => a.delta - b.delta || a.index - b.index).slice(0, 2)
+  ];
+}
+
+function heatCellLabel(index) {
+  return "第 " + (index % HEAT_COLUMNS + 1) + " 列、第 " + (Math.floor(index / HEAT_COLUMNS) + 1) + " 行";
+}
+
 function setupCameraHeatmap(cards, seek) {
   const byId = new Map(cards.map(card => [card.camera.id, card]));
-  const select = document.getElementById("heat-camera");
-  const form = document.getElementById("heat-controls");
-  const start = document.getElementById("heat-start");
-  const end = document.getElementById("heat-end");
-  const status = document.getElementById("heat-status");
-  const canvas = document.getElementById("heat-camera-canvas");
-  const context = canvas.getContext("2d");
-  const links = document.getElementById("heat-links");
-  const backdrop = document.getElementById("heat-backdrop");
-  let card, heat, selectedCell = null;
+  const $ = id => document.getElementById(id);
+  const select = $("heat-camera"), form = $("heat-controls");
+  const start = $("heat-start"), end = $("heat-end"), compare = $("heat-compare");
+  const compareFrom = $("heat-compare-start");
+  const panels = [
+    {canvas: $("heat-camera-canvas"), status: $("heat-status"), links: $("heat-links")},
+    {canvas: $("heat-compare-canvas"), status: $("heat-compare-status"), links: $("heat-compare-links")}
+  ];
+  let card, appliedWindows = [], selectedCell = null;
 
   function draw() {
-    if (!card || !heat) return;
-    const [left, top, width, height] = heat.bounds;
-    context.fillStyle = "#17232d";
-    context.fillRect(0, 0, canvas.width, canvas.height);
+    if (!card || !appliedWindows.length) return;
     const hasFrame = !card.playbackFailed && card.video.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA;
-    backdrop.textContent = hasFrame ? "" : card.playbackFailed ? "此路视频无法播放，仍可查看已保存的活动观察。" : "正在加载视频底图。";
-    if (hasFrame) {
-      context.drawImage(card.video, left, top, width, height, 0, 0, canvas.width, canvas.height);
-    }
-    const w = canvas.width / HEAT_COLUMNS, h = canvas.height / HEAT_ROWS;
-    for (const [i, cell] of heat.cells.entries()) {
-      if (!cell.count) continue;
-      const rate = Math.min(1, cell.count / heat.frameCount);
-      const strength = Math.sqrt(rate);
-      const green = Math.round(217 - 175 * strength);
-      context.fillStyle = "rgba(255," + green + ",22," + (.22 + .57 * strength) + ")";
-      context.fillRect(i % HEAT_COLUMNS * w, Math.floor(i / HEAT_COLUMNS) * h, w, h);
-    }
-    if (selectedCell !== null) {
-      const x = selectedCell % HEAT_COLUMNS * w, y = Math.floor(selectedCell / HEAT_COLUMNS) * h;
-      context.strokeStyle = "#fff";
-      context.lineWidth = 2;
-      context.strokeRect(x + 1, y + 1, w - 2, h - 2);
-    }
+    $("heat-backdrop").textContent = hasFrame ? "" : card.playbackFailed
+      ? "此路视频无法播放，仍可查看已保存的活动观察。"
+      : "正在加载视频底图。";
+    appliedWindows.forEach((heat, i) => drawHeatPanel(panels[i].canvas, heat,
+      hasFrame ? card.video : null, selectedCell));
   }
 
-  function reviewCell(index) {
-    const cell = heat?.cells[index];
+  function reviewCell(panelIndex, index) {
+    const cell = appliedWindows[panelIndex]?.cells[index];
     if (!cell?.count) return;
     selectedCell = index;
     draw();
@@ -86,44 +111,83 @@ function setupCameraHeatmap(cards, seek) {
   }
 
   function applyWindow() {
-    const from = start.valueAsNumber, to = end.valueAsNumber;
-    const duration = card.camera.duration_seconds;
-    if (!Number.isFinite(from) || !Number.isFinite(to) || from < 0 || to > duration || to <= from) {
-      status.textContent = "请输入有效时段，范围为 0–" + duration.toFixed(3) + " 秒。";
+    let windows;
+    try {
+      windows = cameraHeatWindows(card.camera, start.valueAsNumber, end.valueAsNumber,
+        compare.checked ? compareFrom.valueAsNumber : null);
+    } catch (error) {
+      $("heat-window-error").textContent = "未更新热图。" + error.message;
       return;
     }
-    const next = cameraHeatmap(card.frames, card.camera, from, to);
-    if (!next.frameCount) {
-      status.textContent = "该时段未包含有效视频帧，请扩大范围。";
-      return;
-    }
-    heat = next;
+    $("heat-window-error").textContent = "";
+    const isComparison = windows.length === 2;
+    $("heat-views").classList.toggle("heat-comparison", isComparison);
+    $("heat-compare-panel").hidden = !isComparison;
+    $("heat-primary-heading").hidden = !isComparison;
+    $("heat-comparison-note").hidden = !isComparison;
+    appliedWindows = windows.map(([first, last]) => heatmapForFrames(card.frames, card.camera, first, last));
     selectedCell = null;
-    const [,,width,height] = heat.bounds;
-    canvas.width = Math.min(width, 800);
-    canvas.height = Math.max(1, Math.round(canvas.width * height / width));
-    const interval = from.toFixed(2) + "–" + to.toFixed(2) + " 秒";
-    status.textContent = interval + " · " + heat.frameCount + " 帧 · " +
-      (heat.observations ? heat.observations + " 条有效活动观察" : "无有效活动观察，无法据此判断该区域是否有人") +
-      (heat.excluded ? " · 已略过 " + heat.excluded + " 条无效或冲突观察" : "");
-    links.replaceChildren();
-    const peaks = heat.cells.map((cell,index) => ({...cell,index}))
-      .filter(cell => cell.count).sort((a,b) => b.count - a.count || a.index - b.index).slice(0,3);
-    for (const peak of peaks) {
-      const button = document.createElement("button");
-      button.type = "button";
-      const seconds = (peak.frame / card.camera.fps).toFixed(2);
-      const rate = (100 * peak.count / heat.frameCount).toFixed(1);
-      button.textContent = "热区 " + (peak.index % HEAT_COLUMNS + 1) + "列 " +
-        (Math.floor(peak.index / HEAT_COLUMNS) + 1) + "行 · " + rate + " 条/百帧 · 回看 " + seconds + " 秒";
-      button.onclick = () => reviewCell(peak.index);
-      links.append(button);
-    }
+    appliedWindows.forEach((heat, i) => {
+      const panel = panels[i];
+      const [,,width,height] = heat.bounds;
+      panel.canvas.width = Math.min(width, 800);
+      panel.canvas.height = Math.max(1, Math.round(panel.canvas.width * height / width));
+      const interval = windows[i].map(frame => (frame / card.camera.fps).toFixed(2)).join("–");
+      panel.status.textContent = interval + " 秒 · " + heat.frameCount + " 帧 · " +
+        (heat.observations ? heat.observations + " 条有效活动观察" : "无有效活动观察，无法据此判断该区域是否有人") +
+        (heat.excluded ? " · 已略过 " + heat.excluded + " 条无效或冲突观察" : "");
+      panel.links.replaceChildren();
+      const peaks = heat.cells.map((cell,index) => ({...cell,index}))
+        .filter(cell => cell.count).sort((a,b) => b.count - a.count || a.index - b.index).slice(0,3);
+      for (const peak of peaks) {
+        const button = document.createElement("button");
+        button.type = "button";
+        const seconds = (peak.frame / card.camera.fps).toFixed(2);
+        const rate = (100 * peak.count / heat.frameCount).toFixed(1);
+        button.textContent = "热区 " + (peak.index % HEAT_COLUMNS + 1) + "列 " +
+          (Math.floor(peak.index / HEAT_COLUMNS) + 1) + "行 · " + rate + " 条/百帧 · 回看 " + seconds + " 秒";
+        button.onclick = () => reviewCell(i, peak.index);
+        panel.links.append(button);
+      }
+    });
+    renderChanges();
     draw();
+  }
+
+  function renderChanges() {
+    const visible = appliedWindows.length === 2;
+    $("heat-changes").hidden = !visible;
+    const list = $("heat-change-list");
+    list.replaceChildren();
+    const changes = visible ? largestHeatChanges(...appliedWindows) : [];
+    $("heat-change-empty").hidden = changes.length > 0;
+    for (const change of changes) {
+      const item = document.createElement("li");
+      const delta = (change.delta > 0 ? "+" : "") + change.delta.toFixed(1);
+      item.append(heatCellLabel(change.index) + " · A " + change.a.toFixed(1) +
+        " → B " + change.b.toFixed(1) + "（" + delta + " 条/百帧）");
+      appliedWindows.forEach((heat, i) => {
+        if (!heat.cells[change.index].count) return;
+        const button = document.createElement("button");
+        button.type = "button";
+        button.textContent = i === 0 ? "回看 A" : "回看 B";
+        button.onclick = () => reviewCell(i, change.index);
+        item.append(button);
+      });
+      list.append(item);
+    }
+  }
+
+  function setComparisonControls() {
+    $("heat-compare-timing").hidden = !compare.checked;
+    compareFrom.disabled = !compare.checked;
   }
 
   function selectCamera() {
     card = byId.get(select.value);
+    compare.checked = false;
+    setComparisonControls();
+    compare.disabled = card.camera.frames < 2;
     start.value = "0";
     end.value = String(card.camera.duration_seconds);
     applyWindow();
@@ -148,19 +212,58 @@ function setupCameraHeatmap(cards, seek) {
   }
   form.addEventListener("submit", event => {event.preventDefault(); applyWindow();});
   select.addEventListener("change", selectCamera);
-  canvas.addEventListener("click", event => {
-    const rect = canvas.getBoundingClientRect();
-    const column = Math.floor((event.clientX - rect.left) * HEAT_COLUMNS / rect.width);
-    const row = Math.floor((event.clientY - rect.top) * HEAT_ROWS / rect.height);
-    if (column >= 0 && column < HEAT_COLUMNS && row >= 0 && row < HEAT_ROWS) {
-      reviewCell(row * HEAT_COLUMNS + column);
+  compare.addEventListener("change", () => {
+    setComparisonControls();
+    if (compare.checked) {
+      const {fps, frames} = card.camera;
+      try {
+        cameraHeatWindows(card.camera, start.valueAsNumber, end.valueAsNumber, end.valueAsNumber);
+      } catch {
+        start.value = "0";
+        end.value = String(Math.floor(frames / 2) / fps);
+      }
+      compareFrom.value = end.value;
     }
+    applyWindow();
+  });
+  panels.forEach(({canvas}, panelIndex) => {
+    canvas.addEventListener("click", event => {
+      const rect = canvas.getBoundingClientRect();
+      const column = Math.floor((event.clientX - rect.left) * HEAT_COLUMNS / rect.width);
+      const row = Math.floor((event.clientY - rect.top) * HEAT_ROWS / rect.height);
+      if (column >= 0 && column < HEAT_COLUMNS && row >= 0 && row < HEAT_ROWS) {
+        reviewCell(panelIndex, row * HEAT_COLUMNS + column);
+      }
+    });
   });
 
-  // Lead with a camera with useful observations; all cameras remain selectable.
   select.value = cards.reduce((best, entry) =>
     entry.camera.observations > best.camera.observations ? entry : best).camera.id;
   selectCamera();
-  document.getElementById("heat-fieldset").disabled = false;
+  $("heat-fieldset").disabled = false;
 }
-if (typeof module !== "undefined") module.exports = {cameraHeatmap};
+
+function drawHeatPanel(canvas, heat, video, selectedCell) {
+  const context = canvas.getContext("2d");
+  const [left, top, width, height] = heat.bounds;
+  context.fillStyle = "#17232d";
+  context.fillRect(0, 0, canvas.width, canvas.height);
+  if (video) context.drawImage(video, left, top, width, height, 0, 0, canvas.width, canvas.height);
+
+  const w = canvas.width / HEAT_COLUMNS, h = canvas.height / HEAT_ROWS;
+  for (const [i, cell] of heat.cells.entries()) {
+    if (!cell.count) continue;
+    const strength = Math.sqrt(Math.min(1, cell.count / heat.frameCount));
+    const green = Math.round(217 - 175 * strength);
+    context.fillStyle = "rgba(255," + green + ",22," + (.22 + .57 * strength) + ")";
+    context.fillRect(i % HEAT_COLUMNS * w, Math.floor(i / HEAT_COLUMNS) * h, w, h);
+  }
+  if (selectedCell !== null) {
+    const x = selectedCell % HEAT_COLUMNS * w, y = Math.floor(selectedCell / HEAT_COLUMNS) * h;
+    context.strokeStyle = "#fff";
+    context.lineWidth = 2;
+    context.strokeRect(x + 1, y + 1, w - 2, h - 2);
+  }
+}
+
+if (typeof module !== "undefined") module.exports = {cameraHeatmap, cameraHeatWindows, largestHeatChanges};

@@ -75,7 +75,16 @@ button:disabled{cursor:not-allowed}
 .camera-heatmap input,.camera-heatmap select{padding:6px;border:1px solid #aebdcc;border-radius:5px}
 .camera-heatmap input{width:7rem}
 .camera-heatmap button{padding:7px 10px;border:1px solid #a8c6c0;border-radius:6px;background:#f1faf7;color:#174f44;cursor:pointer}
-#heat-status{margin:10px 0;font-size:14px;color:#304458}
-#heat-camera-canvas{display:block;max-width:100%;max-height:60vh;width:auto;height:auto;background:#17232d;border-radius:8px;cursor:pointer}
+#heat-status,#heat-compare-status{margin:10px 0;font-size:14px;color:#304458}
+#heat-camera-canvas,#heat-compare-canvas{display:block;max-width:100%;max-height:60vh;width:auto;height:auto;background:#17232d;border-radius:8px;cursor:pointer}
 .heat-links{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
 .heat-scale span{display:inline-block;width:3rem;height:.65em;background:linear-gradient(90deg,#ffe48a,#ff4716);margin-right:.35em}
+
+.camera-heatmap input[type=checkbox]{width:auto}
+#heat-window-error:empty,#heat-backdrop:empty{display:none}
+#heat-views.heat-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+#heat-views h3,#heat-changes h3{font-size:16px;margin:10px 0}
+.heat-change-list{margin:0;padding-left:20px;font-size:14px}
+.heat-change-list li{margin:5px 0}
+.heat-change-list button{margin-left:6px}
+@media(max-width:680px){#heat-views.heat-comparison{grid-template-columns:1fr}}

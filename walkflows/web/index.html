@@ -9,15 +9,35 @@
   <form id="heat-controls">
     <fieldset id="heat-fieldset" disabled>
       <label>相机 <select id="heat-camera"></select></label>
-      <label>开始（秒） <input id="heat-start" type="number" min="0" step="any" required></label>
-      <label>结束（秒） <input id="heat-end" type="number" min="0" step="any" required></label>
+      <label>A 开始（秒） <input id="heat-start" type="number" min="0" step="any" required></label>
+      <label>A 结束（秒） <input id="heat-end" type="number" min="0" step="any" required></label>
+      <label><input id="heat-compare" type="checkbox"> 对比两个时段</label>
+      <label id="heat-compare-timing" hidden>B 开始（秒） <input id="heat-compare-start" type="number" min="0" step="any" required disabled></label>
       <button type="submit">更新热图</button>
     </fieldset>
   </form>
-  <p id="heat-status" role="status">正在加载相机与活动观察。</p>
-  <canvas id="heat-camera-canvas" width="480" height="270" aria-label="选定相机的活动热力图"></canvas>
+  <p id="heat-window-error" class="error" role="status"></p>
+  <p id="heat-comparison-note" class="hint" hidden>两图使用同一机位、同帧数和同一色标。底图随回看同步变化，热区对应各自时段。</p>
+  <div id="heat-views">
+    <div>
+      <h3 id="heat-primary-heading" hidden>时段 A</h3>
+      <canvas id="heat-camera-canvas" width="480" height="270" aria-label="选定相机的时段 A 活动热力图"></canvas>
+      <p id="heat-status" role="status">正在加载相机与活动观察。</p>
+      <div id="heat-links" class="heat-links" aria-label="回看时段 A 的主要热区"></div>
+    </div>
+    <div id="heat-compare-panel" hidden>
+      <h3>时段 B</h3>
+      <canvas id="heat-compare-canvas" width="480" height="270" aria-label="选定相机的时段 B 活动热力图"></canvas>
+      <p id="heat-compare-status" role="status"></p>
+      <div id="heat-compare-links" class="heat-links" aria-label="回看时段 B 的主要热区"></div>
+    </div>
+  </div>
   <p id="heat-backdrop" class="hint"></p>
-  <div id="heat-links" class="heat-links" aria-label="回看主要热区"></div>
-  <p class="hint heat-scale"><span aria-hidden="true"></span> 颜色按每格平均每帧的观察数着色，从接近 0 到 1 条及以上。相同机位可对照不同时段。透视、遮挡和脚点估计会影响热区。</p>
+  <div id="heat-changes" hidden>
+    <h3>活动变化最大的区域</h3>
+    <p id="heat-change-empty" class="hint" hidden>这两个时段的各格观察数相同。</p>
+    <ul id="heat-change-list" class="heat-change-list"></ul>
+  </div>
+  <p class="hint heat-scale"><span aria-hidden="true"></span> 颜色按每格平均每帧的观察数着色，从接近 0 到 1 条及以上。深色达到上限后，请看每百帧观察数。透视、遮挡和脚点估计会影响热区。</p>
 </section>
 <div class="review-layout"><section class="camera-section" aria-labelledby="cameras-heading"><div class="section-heading"><div><span class="section-kicker">01 / 画面复核</span><h2 id="cameras-heading">摄像头画面</h2></div><p>对照源画面和检测框，查看各路观察。</p></div><section id="cameras" class="grid"></section></section><section id="floor" class="floor"><span class="section-kicker">02 / 位置复核</span><h2>共同平面 · 位置估计</h2><p id="floor-note">加载中…</p><div class="controls"><button id="floor-focus">聚焦当前投影</button><button id="floor-all">显示全部范围</button></div><p id="floor-view-status" class="hint">显示全时段投影范围。</p><label class="heat-toggle"><input id="show-heat" type="checkbox"> 显示全时段观察热度</label><p class="hint">热度累加所有摄像头的有效投影观察，帧率、遮挡和重复视角均会影响结果；不是人数或停留时长。</p><canvas id="floor-canvas" aria-label="共同平面位置估计"></canvas><div id="legend"></div><p class="hint">线条和箭头表示当前帧以前最多 3 秒的单镜连续轨迹及位移方向估计；短轨迹、重复编号、缺帧或画面位移过小时不显示箭头。投影抖动和跟踪错误仍可能导致方向错误，不代表已确认身份。</p><details id="analysis" class="analysis-tools"><summary>分析工具 <span>区域与跨镜候选</span></summary><div class="zone-controls"><label for="zone-name">区域名称</label><input id="zone-name" maxlength="60" placeholder="例如入口"><button id="zone-start">开始绘制</button><button id="zone-finish" disabled>完成区域</button><button id="zone-cancel" disabled>取消</button><button id="zone-export" disabled>导出区域</button><label>导入区域 <input id="zone-import" type="file" accept="application/json,.json"></label></div><p id="zone-status" class="hint">在平面上依次点击至少三个顶点；统计为各镜投影观察数，不是去重人数。</p><ul id="zone-list" class="candidate-list"></ul><p id="event-status" class="hint">区域事件需连续帧中观察到边界变化；缺帧不会推断进入或离开。</p><button id="event-export" disabled>导出事件候选</button><ul id="event-list" class="candidate-list"></ul><div class="candidate-controls"><label for="flow-duration">区域流转最长间隔（秒）</label><input id="flow-duration" type="number" min="0" step="any" placeholder="输入正数后计算"><span>仅同镜连续轨迹，缺帧或边界冲突不连接。</span></div><p id="flow-status" class="hint">尚未计算区域流转。</p><button id="flow-export" disabled>导出流转候选</button><ul id="flow-list" class="candidate-list"></ul><div class="candidate-controls"><label for="candidate-distance">跨镜候选最大距离（场景单位）</label><input id="candidate-distance" type="number" min="0" step="any" placeholder="输入正数后计算"><span>仅供人工复核；取决于时间对齐和标定。</span></div><p id="candidate-status" class="hint">尚未启用候选计算。</p><ul id="candidate-list" class="candidate-list"></ul></details></section></div><p id="error" class="error" role="alert"></p></main><script src="/playback.js"></script><script src="/analytics.js"></script><script src="/entrance.js"></script><script src="/camera_heatmap.js"></script><script src="/app.js"></script></body></html>
