@@ -390,7 +390,7 @@ async function start() {
 async function init() {
   const response = await fetch("/manifest.json"); if (!response.ok) throw Error("无法读取项目");
   manifest = await response.json(); $("title").textContent = manifest.display_name || manifest.name;
-  $("scope").textContent = "本地处理结果 · 仅显示逐镜观察";
+  $("scope").textContent = "已处理 " + manifest.cameras.length + " 路录像";
   $("seek").min = manifest.timeline.start_seconds; $("seek").max = manifest.timeline.end_seconds;
   const cameraCards = document.createDocumentFragment();
   for (const camera of manifest.cameras) {
@@ -424,9 +424,23 @@ async function init() {
   $("play").disabled = $("seek").disabled = $("reset").disabled = false;
   $("play").onclick = start; $("seek").oninput = () => { stop(); setTime(Number($("seek").value),true); };
   $("reset").onclick = () => { stop(); setTime(manifest.timeline.start_seconds,true); };
-  setupCameraHeatmap(cards, seekCameraObservation);
+  setupCameraHeatmap(cards);
   prepareFloor();
   setupZones();
+  const advanced = $("advanced-review");
+  advanced.addEventListener("toggle", () => {
+    if (advanced.open) setTime(Number($("seek").value), true);
+    else stop();
+  });
+  function openAdvancedAnchor() {
+    const target = location.hash.slice(1);
+    if (!["cameras", "floor", "analysis"].includes(target)) return;
+    advanced.open = true;
+    if (target === "analysis") $("analysis").open = true;
+    requestAnimationFrame(() => $(target).scrollIntoView());
+  }
+  window.addEventListener("hashchange", openAdvancedAnchor);
+  openAdvancedAnchor();
   $("candidate-distance").oninput = () => updateCandidates(Number($("seek").value));
   window.addEventListener("resize", () => {cards.forEach(draw); drawFloor(Number($("seek").value));});
   setTime(manifest.timeline.start_seconds,true);
