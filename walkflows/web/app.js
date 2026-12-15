@@ -346,10 +346,10 @@ function setTime(time, force = false) {
   updateEvents(time);
   updateFlows(time);
 }
-function seekEntranceEvent(card, seconds) {
+function seekCameraObservation(card, seconds) {
   stop();
   if (card.playbackFailed || !Number.isFinite(card.video.duration)) {
-    $("error").textContent = "无法定位候选：此路视频尚不可用。";
+    $("error").textContent = "无法回看：此路视频尚不可用。";
     return;
   }
   const time = seconds + card.camera.offset_seconds;
@@ -418,12 +418,13 @@ async function init() {
     entranceSeekNote.setAttribute("role", "status");
     card.append(entranceSeekNote);
     const item = {camera,video,canvas,frames,entranceSeekNote}; cards.push(item);
-    card.append(entranceSections(item, draw, seekEntranceEvent, stop));
+    card.append(entranceSections(item, draw, seekCameraObservation, stop));
   }
   $("cameras").append(cameraCards);
   $("play").disabled = $("seek").disabled = $("reset").disabled = false;
   $("play").onclick = start; $("seek").oninput = () => { stop(); setTime(Number($("seek").value),true); };
   $("reset").onclick = () => { stop(); setTime(manifest.timeline.start_seconds,true); };
+  setupCameraHeatmap(cards, seekCameraObservation);
   prepareFloor();
   setupZones();
   $("candidate-distance").oninput = () => updateCandidates(Number($("seek").value));

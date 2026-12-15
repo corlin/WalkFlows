@@ -88,6 +88,7 @@ def make_handler(directory, preview_dir=None, display_name=None):
     if len(results) != len(sources):
         raise ValueError("incomplete camera results")
     paths = {"/": WEB / "index.html", "/app.js": WEB / "app.js", "/entrance.js": WEB / "entrance.js", "/analytics.js": WEB / "analytics.js",
+             "/camera_heatmap.js": WEB / "camera_heatmap.js",
              "/sync": WEB / "sync.html", "/sync.js": WEB / "sync.js",
              "/calibrate": WEB / "calibrate.html", "/calibrate.js": WEB / "calibrate.js", "/calibrate_match.js": WEB / "calibrate_match.js",
              "/calibrate_coverage.js": WEB / "calibrate_coverage.js",
