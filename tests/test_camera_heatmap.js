@@ -36,4 +36,33 @@ assert.deepEqual(largestHeatChanges(a, b), [
   {index:3, a:50, b:10, delta:-40}, {index:1, a:40, b:20, delta:-20}
 ]);
 assert.deepEqual(largestHeatChanges(a, a), []);
-console.log("Camera heatmap: ROI, time bounds, empty states, exact comparison frame counts and signed changes passed.");
+const offset = {...camera, height: 160, analysis_roi: [160,20,160,120]};
+const box = (id, y, bottom = y, fields = {}) =>
+  ({...row(id,165,y), left:"160", top:"83", right:"170", bottom:String(bottom), ...fields});
+const edgeFrames = new Map([
+  [0,[box("clipped",138)]], // Exactly two pixels from the ROI bottom.
+  [1,[box("clear",137), box("posed",138.5,139), box("legacy",139,139,{bottom:""})]],
+  [2,[box("dup",139), box("dup",139), box("outside",140)]],
+  [3,[box("broken-box",139,139,{right:"155"})]],
+  [4,[box("lower-edge",139.5)]],
+]);
+const full = cameraHeatmap(edgeFrames, offset, 0, 2.5);
+const filtered = cameraHeatmap(edgeFrames, offset, 0, 2.5, true);
+assert.equal(full.frameCount, filtered.frameCount);
+assert.equal(full.excluded, 3);
+assert.equal(filtered.excluded, 3);
+assert.equal(full.lowerEdge, 2);
+assert.equal(filtered.lowerEdge, 2);
+assert.equal(full.observations, 6);
+assert.equal(filtered.observations, 4);
+const bottomLeft = 11 * 16;
+assert.equal(full.lowerEdgeCells[bottomLeft], 2);
+assert.equal(full.cells[bottomLeft].frame, 0);
+assert(full.evidenceAtEdge.has(bottomLeft));
+assert.deepEqual(filtered.cells[bottomLeft], {count:4,frame:1,foot:[165,137]});
+assert(!filtered.evidenceAtEdge.has(bottomLeft));
+const onlyEdge = cameraHeatmap(edgeFrames, offset, 2, 2.5, true);
+assert.equal(onlyEdge.observations, 0);
+assert.equal(onlyEdge.lowerEdge, 1);
+assert.equal(onlyEdge.frameCount, 1);
+console.log("Camera heatmap: ROI, equal frames, signed changes and reversible lower-edge filtering passed.");

@@ -2,6 +2,7 @@
 
 const HEAT_COLUMNS = 16;
 const HEAT_ROWS = 12;
+const LOWER_EDGE_PIXELS = 2;
 
 function heatFrameEdge(camera, time) {
   return Math.max(0, Math.min(camera.frames, Math.ceil(time * camera.fps - 1e-8)));
@@ -29,15 +30,26 @@ function cameraHeatWindows(camera, from, to, compareFrom = null) {
   return windows;
 }
 
-function cameraHeatmap(frames, camera, start, end) {
-  return heatmapForFrames(frames, camera, heatFrameEdge(camera, start), heatFrameEdge(camera, end));
+function cameraHeatmap(frames, camera, start, end, omitLowerEdge = false) {
+  return heatmapForFrames(frames, camera, heatFrameEdge(camera, start), heatFrameEdge(camera, end), omitLowerEdge);
 }
 
-function heatmapForFrames(frames, camera, first, last) {
+function hasLowerEdgeFoot(row, footY, edge) {
+  const box = [row.left, row.top, row.right, row.bottom];
+  if (box.some(value => typeof value !== "string" || !value.trim())) return false;
+  const [left, top, right, bottom] = box.map(Number);
+  return [left, top, right, bottom].every(Number.isFinite) && left < right && top < bottom &&
+    bottom <= edge && edge - bottom <= LOWER_EDGE_PIXELS &&
+    edge - footY <= LOWER_EDGE_PIXELS && Math.abs(footY - bottom) < .25;
+}
+
+function heatmapForFrames(frames, camera, first, last, omitLowerEdge = false) {
   const bounds = camera.analysis_roi || [0, 0, camera.width, camera.height];
   const [left, top, w, h] = bounds;
   const cells = Array.from({length: HEAT_COLUMNS * HEAT_ROWS}, () => ({count: 0, frame: null, foot: null}));
-  let observations = 0, excluded = 0;
+  const lowerEdgeCells = Array(cells.length).fill(0);
+  const evidenceAtEdge = new Set();
+  let observations = 0, excluded = 0, lowerEdge = 0;
   for (const [frame, rows] of frames) {
     if (frame < first || frame >= last) continue;
     const ids = new Map();
@@ -55,16 +67,25 @@ function heatmapForFrames(frames, camera, first, last) {
       }
       const column = Math.min(HEAT_COLUMNS - 1, Math.floor((x - left) / w * HEAT_COLUMNS));
       const rowIndex = Math.min(HEAT_ROWS - 1, Math.floor((y - top) / h * HEAT_ROWS));
-      const cell = cells[rowIndex * HEAT_COLUMNS + column];
+      const index = rowIndex * HEAT_COLUMNS + column;
+      const atEdge = hasLowerEdgeFoot(row, y, top + h);
+      if (atEdge) {
+        lowerEdge++;
+        lowerEdgeCells[index]++;
+        if (omitLowerEdge) continue;
+      }
+      const cell = cells[index];
       cell.count++;
       if (cell.frame === null || frame < cell.frame) {
         cell.frame = frame;
         cell.foot = [x, y];
+        if (atEdge) evidenceAtEdge.add(index);
+        else evidenceAtEdge.delete(index);
       }
       observations++;
     }
   }
-  return {bounds, cells, observations, excluded, frameCount: Math.max(0, last - first)};
+  return {bounds, cells, observations, excluded, lowerEdge, lowerEdgeCells, evidenceAtEdge, omitLowerEdge, frameCount: Math.max(0, last - first)};
 }
 
 function largestHeatChanges(before, after) {
@@ -88,7 +109,7 @@ function setupCameraHeatmap(cards) {
   const $ = id => document.getElementById(id);
   const select = $("heat-camera"), form = $("heat-controls");
   const start = $("heat-start"), end = $("heat-end"), compare = $("heat-compare");
-  const compareFrom = $("heat-compare-start");
+  const compareFrom = $("heat-compare-start"), omitLowerEdge = $("heat-omit-lower-edge");
   const panels = [
     {canvas: $("heat-camera-canvas"), status: $("heat-status"), links: $("heat-links")},
     {canvas: $("heat-compare-canvas"), status: $("heat-compare-status"), links: $("heat-compare-links")}
@@ -97,7 +118,7 @@ function setupCameraHeatmap(cards) {
   $("heat-camera-control").hidden = cards.length === 1;
   $("heat-single-camera").hidden = cards.length !== 1;
   $("heat-single-camera").textContent = "相机 " + cards[0].camera.id;
-  let card, appliedWindows = [], selectedCell = null;
+  let card, appliedRanges = [], appliedWindows = [], selectedCell = null;
 
   function draw() {
     if (!card || !appliedWindows.length) return;
@@ -116,7 +137,7 @@ function setupCameraHeatmap(cards) {
     draw();
     evidence.show(card, cell, appliedWindows[panelIndex].bounds, index,
       appliedWindows.length === 2 ? "时段 " + (panelIndex === 0 ? "A" : "B") : "所选时段",
-      trigger);
+      trigger, appliedWindows[panelIndex].evidenceAtEdge.has(index));
   }
 
   function applyWindow() {
@@ -129,12 +150,18 @@ function setupCameraHeatmap(cards) {
       return;
     }
     $("heat-window-error").textContent = "";
-    const isComparison = windows.length === 2;
+    appliedRanges = windows;
+    renderWindows();
+  }
+
+  function renderWindows() {
+    const isComparison = appliedRanges.length === 2;
     $("heat-views").classList.toggle("heat-comparison", isComparison);
     $("heat-compare-panel").hidden = !isComparison;
     $("heat-primary-heading").hidden = !isComparison;
     $("heat-comparison-note").hidden = !isComparison;
-    appliedWindows = windows.map(([first, last]) => heatmapForFrames(card.frames, card.camera, first, last));
+    appliedWindows = appliedRanges.map(([first, last]) =>
+      heatmapForFrames(card.frames, card.camera, first, last, omitLowerEdge.checked));
     selectedCell = null;
     evidence.close();
     appliedWindows.forEach((heat, i) => {
@@ -142,9 +169,13 @@ function setupCameraHeatmap(cards) {
       const [,,width,height] = heat.bounds;
       panel.canvas.width = Math.min(width, 800);
       panel.canvas.height = Math.max(1, Math.round(panel.canvas.width * height / width));
-      const interval = windows[i].map(frame => (frame / card.camera.fps).toFixed(2)).join("–");
-      panel.status.textContent = interval + " 秒 · " + heat.frameCount + " 帧 · " +
-        (heat.observations ? heat.observations + " 条有效活动观察" : "无有效活动观察，无法据此判断该区域是否有人") +
+      const interval = appliedRanges[i].map(frame => (frame / card.camera.fps).toFixed(2)).join("–");
+      const observationText = heat.observations ? heat.observations + " 条有效活动观察" :
+        heat.omitLowerEdge && heat.lowerEdge ? "没有其他可计入的活动观察" :
+          "无有效活动观察，无法据此判断该区域是否有人";
+      const edgeText = heat.lowerEdge ? " · " + (heat.omitLowerEdge ? "暂不计入 " : "含 ") +
+        heat.lowerEdge + " 条疑似截断脚点" : "";
+      panel.status.textContent = interval + " 秒 · " + heat.frameCount + " 帧 · " + observationText + edgeText +
         (heat.excluded ? " · 已略过 " + heat.excluded + " 条无效或冲突观察" : "");
       panel.links.replaceChildren();
       const peaks = heat.cells.map((cell,index) => ({...cell,index}))
@@ -156,6 +187,9 @@ function setupCameraHeatmap(cards) {
         const rate = (100 * peak.count / heat.frameCount).toFixed(1);
         button.textContent = "热区 " + (peak.index % HEAT_COLUMNS + 1) + "列 " +
           (Math.floor(peak.index / HEAT_COLUMNS) + 1) + "行 · " + rate + " 条/百帧 · 回看 " + seconds + " 秒";
+        if (!heat.omitLowerEdge && heat.lowerEdgeCells[peak.index]) {
+          button.textContent += "（疑似截断 " + heat.lowerEdgeCells[peak.index] + " 条）";
+        }
         button.onclick = () => reviewCell(i, peak.index, button);
         panel.links.append(button);
       }
@@ -223,6 +257,7 @@ function setupCameraHeatmap(cards) {
   }
   form.addEventListener("submit", event => {event.preventDefault(); applyWindow();});
   select.addEventListener("change", selectCamera);
+  omitLowerEdge.addEventListener("change", renderWindows);
   compare.addEventListener("change", () => {
     setComparisonControls();
     if (compare.checked) {
@@ -252,6 +287,7 @@ function setupCameraHeatmap(cards) {
     entry.camera.observations > best.camera.observations ? entry : best).camera.id;
   selectCamera();
   $("heat-fieldset").disabled = false;
+  omitLowerEdge.disabled = false;
 }
 
 function setupHeatEvidence() {
@@ -313,7 +349,7 @@ function setupHeatEvidence() {
       close(true);
     }
   });
-  function show(card, cell, bounds, index, windowLabel, trigger) {
+  function show(card, cell, bounds, index, windowLabel, trigger, atEdge) {
     const {camera} = card;
     const source = card.video.src;
     const seconds = (cell.frame + .25) / camera.fps;
@@ -321,9 +357,10 @@ function setupHeatEvidence() {
     $("heat-evidence-context").textContent = camera.id + " · " + windowLabel + " · " +
       heatCellLabel(index) + " · " + (cell.frame / camera.fps).toFixed(2) + " 秒";
     status.textContent = "正在定位录像…";
-    $("heat-evidence-hint").textContent = camera.video_source === "transcoded_preview"
+    const timingHint = camera.video_source === "transcoded_preview"
       ? "使用转码播放副本，脚点按原录像帧率定位。"
       : "定位帧标出选中热格和估计脚点，可播放查看前后经过。";
+    $("heat-evidence-hint").textContent = (atEdge ? "该脚点贴近分析画面下缘，可能因人体被截断而偏移。 " : "") + timingHint;
     stage.hidden = outline.hidden = point.hidden = true;
 
     const [left, top, width, height] = bounds;
@@ -367,7 +404,16 @@ function drawHeatPanel(canvas, heat, video, selectedCell) {
     const strength = Math.sqrt(Math.min(1, cell.count / heat.frameCount));
     const green = Math.round(217 - 175 * strength);
     context.fillStyle = "rgba(255," + green + ",22," + (.22 + .57 * strength) + ")";
-    context.fillRect(i % HEAT_COLUMNS * w, Math.floor(i / HEAT_COLUMNS) * h, w, h);
+    const x = i % HEAT_COLUMNS * w, y = Math.floor(i / HEAT_COLUMNS) * h;
+    context.fillRect(x, y, w, h);
+    if (!heat.omitLowerEdge && heat.lowerEdgeCells[i]) {
+      context.save();
+      context.setLineDash([4, 3]);
+      context.lineWidth = 2;
+      context.strokeStyle = "#fff";
+      context.strokeRect(x + 2, y + 2, w - 4, h - 4);
+      context.restore();
+    }
   }
   if (selectedCell !== null) {
     const x = selectedCell % HEAT_COLUMNS * w, y = Math.floor(selectedCell / HEAT_COLUMNS) * h;
