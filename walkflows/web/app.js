@@ -23,6 +23,29 @@ function draw(card) {
   if(card.playbackFailed)return;
   const scale = Math.min(width / camera.width, height / camera.height);
   const ox = (width - camera.width * scale) / 2, oy = (height - camera.height * scale) / 2;
+  const line = card.entranceLine;
+  if (line?.length) {
+    const points = line.map(([x, y]) => [ox + x * scale, oy + y * scale]);
+    const [a, b] = points;
+    ctx.strokeStyle = ctx.fillStyle = "#ffcc52";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(...a, 4, 0, 2 * Math.PI);
+    ctx.fill();
+    if (b) {
+      ctx.beginPath();
+      ctx.moveTo(...a); ctx.lineTo(...b); ctx.stroke();
+      const angle = Math.atan2(b[1] - a[1], b[0] - a[0]) + Math.PI / 2;
+      const x = (a[0] + b[0]) / 2, y = (a[1] + b[1]) / 2;
+      const tipX = x + 25 * Math.cos(angle), tipY = y + 25 * Math.sin(angle);
+      ctx.beginPath();
+      ctx.moveTo(x, y); ctx.lineTo(tipX, tipY);
+      ctx.lineTo(tipX - 9 * Math.cos(angle - .55), tipY - 9 * Math.sin(angle - .55));
+      ctx.moveTo(tipX, tipY);
+      ctx.lineTo(tipX - 9 * Math.cos(angle + .55), tipY - 9 * Math.sin(angle + .55));
+      ctx.stroke();
+    }
+  }
   const frame = Math.floor(video.currentTime * camera.fps + 0.00001);
   for (const row of frames.get(frame) || []) {
     const x = ox + Number(row.left) * scale, y = oy + Number(row.top) * scale;
@@ -311,6 +334,7 @@ function setTime(time, force = false) {
   time = Math.max(start, Math.min(end, time));
   $("seek").value = time; $("time").value = time.toFixed(2) + " 秒";
   for (const card of cards) {
+    card.entranceSeekNote.hidden = true;
     const target = Math.max(0, time - card.camera.offset_seconds);
     if (Number.isFinite(card.video.duration) && (force || Math.abs(card.video.currentTime - target) > 0.20))
       card.video.currentTime = Math.min(target, Math.max(0,card.video.duration - 0.001));
@@ -321,6 +345,22 @@ function setTime(time, force = false) {
   updateZones(time);
   updateEvents(time);
   updateFlows(time);
+}
+function seekEntranceEvent(card, seconds) {
+  stop();
+  if (card.playbackFailed || !Number.isFinite(card.video.duration)) {
+    $("error").textContent = "无法定位候选：此路视频尚不可用。";
+    return;
+  }
+  const time = seconds + card.camera.offset_seconds;
+  if (time >= manifest.timeline.start_seconds && time <= manifest.timeline.end_seconds) {
+    setTime(time, true);
+  } else {
+    card.video.currentTime = Math.min(seconds, Math.max(0, card.video.duration - .001));
+    card.entranceSeekNote.textContent = "单路回看 · 视频 " + seconds.toFixed(2) + " 秒（超出共同时间范围）";
+    card.entranceSeekNote.hidden = false;
+  }
+  card.canvas.scrollIntoView({block: "nearest"});
 }
 function stop() {
   playing = false; $("play").textContent = "播放";
@@ -352,6 +392,7 @@ async function init() {
   manifest = await response.json(); $("title").textContent = manifest.display_name || manifest.name;
   $("scope").textContent = "本地处理结果 · 仅显示逐镜观察";
   $("seek").min = manifest.timeline.start_seconds; $("seek").max = manifest.timeline.end_seconds;
+  const cameraCards = document.createDocumentFragment();
   for (const camera of manifest.cameras) {
     const result = await fetch("/observations/" + encodeURIComponent(camera.id) + "?v=" + encodeURIComponent(camera.observations_revision));
     if (!result.ok) throw Error("无法读取观察数据：" + camera.id);
@@ -370,9 +411,16 @@ async function init() {
     if(camera.frame_count_matches_metadata===false) note.textContent += " · 解码帧数与元数据不一致；共同时间范围按已解码帧数估算，请检查原视频。";
     video.addEventListener("error", () => { item.playbackFailed=true;draw(item);note.textContent += " · 视频无法播放：请检查浏览器是否支持该格式和编码。"; });
     video.addEventListener("seeked", () => draw(item)); video.addEventListener("loadedmetadata", () => draw(item));
-    card.append(head,stage,note); $("cameras").append(card);
-    const item = {camera,video,canvas,frames}; cards.push(item);
+    card.append(head,stage,note); cameraCards.append(card);
+    const entranceSeekNote = document.createElement("p");
+    entranceSeekNote.className = "note";
+    entranceSeekNote.hidden = true;
+    entranceSeekNote.setAttribute("role", "status");
+    card.append(entranceSeekNote);
+    const item = {camera,video,canvas,frames,entranceSeekNote}; cards.push(item);
+    card.append(entranceSections(item, draw, seekEntranceEvent, stop));
   }
+  $("cameras").append(cameraCards);
   $("play").disabled = $("seek").disabled = $("reset").disabled = false;
   $("play").onclick = start; $("seek").oninput = () => { stop(); setTime(Number($("seek").value),true); };
   $("reset").onclick = () => { stop(); setTime(manifest.timeline.start_seconds,true); };

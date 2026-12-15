@@ -96,7 +96,7 @@ class ReviewTest(unittest.TestCase):
                 self.assertEqual(manifest["display_name"], "示例店铺")
                 self.assertEqual(manifest["cameras"][0]["duration_seconds"], 1.0)
                 self.assertEqual(manifest["cameras"][0]["analysis_roi"], [0,0,32,48])
-                for route in ("/sync", "/calibrate", "/sync.js", "/calibrate.js", "/calibrate_coverage.js", "/rectangle.js"):
+                for route in ("/sync", "/calibrate", "/sync.js", "/calibrate.js", "/calibrate_coverage.js", "/rectangle.js", "/entrance.js"):
                     with urllib.request.urlopen(base + route) as response:
                         self.assertEqual(response.status, 200, route)
                 self.assertNotIn(str(root), json.dumps(manifest))
