@@ -10,9 +10,36 @@ from pathlib import Path
 
 from walkflows.multicamera_processing import file_sha256
 from walkflows.multicamera_review import make_handler, make_calibration_handler
+from walkflows.plane_calibration import saved_plane_coverage
 
 
 class ReviewTest(unittest.TestCase):
+    def test_coverage_preserves_concave_domains_and_separates_coordinate_systems(self):
+        polygon = [[1, 1], [8, 1], [8, 8], [4, 4], [1, 8]]
+        shared = {"mapping_config_sha256": "a" * 64}
+        ref_pixels = {"coordinate_system": {"kind": "reference_image_pixels", "reference_camera": "a"}}
+
+        def camera(cid, provenance, h=None):
+            return {"id": cid, "video": {"width": 10, "height": 10},
+                    "homography": h or [[1, 0, 2], [0, 1, 3], [0, 0, 1]],
+                    "calibration_polygon": polygon, "calibration_provenance": provenance}
+
+        result = saved_plane_coverage([
+            camera("a", shared), camera("b", shared), camera("c", ref_pixels),
+            camera("horizon", shared, [[1, 0, 0], [0, 1, 0], [1, 0, -5]]),
+            camera("unknown", None),
+        ])
+        self.assertEqual([[c["id"] for c in g["cameras"]] for g in result["groups"]],
+                         [["a", "b"], ["c"]])
+        polygon_in_plane = result["groups"][0]["cameras"][0]["polygon"]
+        self.assertEqual([[round(x, 6), round(y, 6)] for x, y in polygon_in_plane],
+                         [[3, 4], [10, 4], [10, 11], [6, 7], [3, 11]])
+        self.assertEqual(result["groups"][1]["reference_camera"], "a")
+        self.assertEqual(result["excluded"], [
+            {"id": "horizon", "reason": "invalid_projection"},
+            {"id": "unknown", "reason": "unknown_coordinate_system"},
+        ])
+
     def test_review_uses_decoded_frame_overlap_and_rejects_empty_overlap(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)
@@ -64,11 +91,12 @@ class ReviewTest(unittest.TestCase):
             try:
                 manifest = json.load(urllib.request.urlopen(base + "/manifest.json"))
                 self.assertTrue(manifest["review_available"])
+                self.assertEqual(manifest["plane_coverage"]["excluded"], [{"id":"a","reason":"no_calibration"}])
                 self.assertEqual(manifest["name"], "test")
                 self.assertEqual(manifest["display_name"], "示例店铺")
                 self.assertEqual(manifest["cameras"][0]["duration_seconds"], 1.0)
                 self.assertEqual(manifest["cameras"][0]["analysis_roi"], [0,0,32,48])
-                for route in ("/sync", "/calibrate", "/sync.js", "/calibrate.js", "/rectangle.js"):
+                for route in ("/sync", "/calibrate", "/sync.js", "/calibrate.js", "/calibrate_coverage.js", "/rectangle.js"):
                     with urllib.request.urlopen(base + route) as response:
                         self.assertEqual(response.status, 200, route)
                 self.assertNotIn(str(root), json.dumps(manifest))
@@ -121,6 +149,8 @@ class ReviewTest(unittest.TestCase):
             try:
                 data = json.load(urllib.request.urlopen(base + "/manifest.json"))
                 self.assertEqual(data["cameras"][0]["id"], "front")
+                self.assertEqual(data["plane_coverage"]["groups"], [])
+                self.assertEqual(data["plane_coverage"]["excluded"], [{"id":"front","reason":"no_calibration"}])
                 self.assertEqual(data["cameras"][0]["offset_seconds"], 0.3)
                 self.assertEqual(data["cameras"][0]["duration_seconds"], 2)
                 with urllib.request.urlopen(base + "/sync") as response:

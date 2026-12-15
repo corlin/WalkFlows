@@ -213,3 +213,90 @@ def apply_calibration_bundle(config_path, bundle_path, output_path):
         output.write(content)
     return {"cameras":len(fitted),"bundle_sha256":bundle_hash,
             "scope":"Maps require a shared measured coordinate system and independent validation."}
+
+
+def saved_plane_coverage(cameras):
+    """Project stored coverage, grouped by recorded coordinate-system evidence."""
+    ids = {camera["id"] for camera in cameras}
+    groups = {}
+    excluded = []
+    for camera in cameras:
+        cid = camera["id"]
+        matrix = camera.get("homography")
+        polygon = camera.get("calibration_polygon")
+        if matrix is None or polygon is None:
+            reason = "no_calibration" if matrix is None else "no_coverage"
+            excluded.append({"id": cid, "reason": reason})
+            continue
+
+        provenance = camera.get("calibration_provenance")
+        if not isinstance(provenance, dict):
+            provenance = {}
+        source = provenance.get("source")
+        coordinates = provenance.get("coordinate_system")
+        if coordinates is None and isinstance(source, dict):
+            coordinates = source.get("coordinate_system")
+        try:
+            system = validate_coordinate_system(coordinates)
+        except ValueError:
+            excluded.append({"id": cid, "reason": "unknown_coordinate_system"})
+            continue
+        kind = system["kind"]
+        if kind == "reference_image_pixels":
+            identifier = system["reference_camera"]
+            if identifier not in ids:
+                excluded.append({"id": cid, "reason": "unknown_coordinate_system"})
+                continue
+        else:
+            for field, kind in (("mapping_config_sha256", "imported_mapping"),
+                                ("points_sha256", "calibration_bundle")):
+                identifier = provenance.get(field)
+                if (isinstance(identifier, str) and len(identifier) == 64
+                        and all(ch in "0123456789abcdef" for ch in identifier)):
+                    break
+            else:
+                excluded.append({"id": cid, "reason": "unknown_coordinate_system"})
+                continue
+
+        try:
+            projected = _project_saved_coverage(camera, matrix, polygon)
+        except (ValueError, TypeError, cv2.error, np.linalg.LinAlgError):
+            excluded.append({"id": cid, "reason": "invalid_projection"})
+            continue
+
+        group = groups.setdefault((kind, identifier), {"kind": kind, "cameras": []})
+        if kind == "reference_image_pixels":
+            group["reference_camera"] = identifier
+        group["cameras"].append({"id": cid, "polygon": projected})
+    return {"groups": list(groups.values()), "excluded": excluded}
+
+
+def _project_saved_coverage(camera, matrix, polygon):
+    """Validate stored image geometry and reject projection through the horizon."""
+    video = camera["video"]
+    outline = np.asarray(polygon, dtype=np.float64)
+    hull = cv2.convexHull(outline.astype(np.float32))
+    outline = np.asarray(validate_coverage_polygon(outline, hull, video["width"], video["height"]))
+    roi = camera.get("analysis_roi")
+    if roi is not None:
+        x, y, width, height = roi
+        if np.any(outline < [x, y]) or np.any(outline >= [x + width, y + height]):
+            raise ValueError("coverage extends beyond the analysis region")
+
+    matrix = np.asarray(matrix, dtype=np.float64)
+    if matrix.shape != (3, 3) or not np.isfinite(matrix).all():
+        raise ValueError("invalid homography")
+    scale = np.max(np.abs(matrix))
+    if scale == 0 or np.linalg.matrix_rank(matrix / scale) < 3:
+        raise ValueError("singular homography")
+    matrix = matrix / scale
+    points = np.column_stack((outline, np.ones(len(outline))))
+    homogeneous = points @ matrix.T
+    denominator = homogeneous[:, 2]
+    tolerance = 1e-12 * np.linalg.norm(matrix[2]) * np.linalg.norm(points, axis=1)
+    if np.any(np.abs(denominator) <= tolerance) or np.any(np.sign(denominator) != np.sign(denominator[0])):
+        raise ValueError("coverage crosses the projective horizon")
+    projected = homogeneous[:, :2] / denominator[:, None]
+    if not np.isfinite(projected).all() or np.linalg.matrix_rank(projected - projected[0]) < 2:
+        raise ValueError("invalid projected coverage")
+    return projected.tolist()

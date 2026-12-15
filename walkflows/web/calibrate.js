@@ -86,7 +86,7 @@ function render() {
   $("download").disabled=data().image_points.length<4 || Boolean(coverage) || Boolean(rectangle);
   const counts=cameras.map(c=>({camera:c,points:byCamera.get(c.id)}));
   const complete=counts.filter(x=>x.points && x.points.image_points.length>=4);
-  $("all-status").textContent="已完成 "+complete.length+" / "+cameras.length+" 路对应点；共同坐标系和实际有效地面仍需核验。";
+  $("all-status").textContent="草稿中有 "+complete.length+" / "+cameras.length+" 路已添加至少四组对应点。导出前请核对坐标与地面范围。";
   const listAll=$("all-cameras");listAll.replaceChildren();
   counts.forEach(({camera,points})=>{const li=document.createElement("li");
     const roi=camera.analysis_roi;
@@ -225,6 +225,7 @@ window.addEventListener("resize",paint);
 fetch("/manifest.json").then(r=>{if(!r.ok)throw Error();return r.json();}).then(project=>{
   if(project.review_available){$("review-link").hidden=false;$("review-warning").hidden=false;}
   cameras=project.cameras;
+  showSavedCoverage(project.plane_coverage);
   const sourceInfo=new Map((project.provenance?.source_videos||[]).map(c=>[c.id,c]));
   cameras.forEach(c=>{c.analysis_roi=c.analysis_roi||sourceInfo.get(c.id)?.analysis_roi||null;});
   const sources=new Map((project.provenance?.source_videos||[]).map(c=>[c.id,c.sha256]));

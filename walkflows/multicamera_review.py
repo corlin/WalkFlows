@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from walkflows.multicamera_processing import file_sha256
+from walkflows.plane_calibration import saved_plane_coverage
 from walkflows.review_server import RangeHandler
 
 WEB = Path(__file__).resolve().parent / "web"
@@ -89,6 +90,7 @@ def make_handler(directory, preview_dir=None, display_name=None):
     paths = {"/": WEB / "index.html", "/app.js": WEB / "app.js", "/analytics.js": WEB / "analytics.js",
              "/sync": WEB / "sync.html", "/sync.js": WEB / "sync.js",
              "/calibrate": WEB / "calibrate.html", "/calibrate.js": WEB / "calibrate.js", "/calibrate_match.js": WEB / "calibrate_match.js",
+             "/calibrate_coverage.js": WEB / "calibrate_coverage.js",
              "/rectangle.js": WEB / "rectangle.js", "/playback.js": WEB / "playback.js", "/style.css": WEB / "style.css"}
     preview_root, previews = _load_previews(preview_dir, sources, run_sha=file_sha256(directory / "run.json"))
     revisions = {}
@@ -149,7 +151,8 @@ def make_handler(directory, preview_dir=None, display_name=None):
     manifest = json.dumps({"review_available": True, "name": run["project"].get("name", "WalkFlows"),
                            "display_name": display_name or run["project"].get("name", "WalkFlows"),
                            "timeline": timeline, "scope": run.get("scope", ""),
-                           "provenance": provenance, "cameras": cameras}, ensure_ascii=False).encode("utf-8")
+                           "provenance": provenance, "cameras": cameras,
+                           "plane_coverage": saved_plane_coverage(sources)}, ensure_ascii=False).encode("utf-8")
 
     class Handler(RangeHandler):
         _ground_match_guard=__import__("threading").BoundedSemaphore(1)
@@ -195,7 +198,8 @@ def serve(directory, port, preview_dir=None, display_name=None):
 
 def make_calibration_handler(project, preview_dir=None):
     """Expose only project videos and a sanitized calibration interface."""
-    paths = {"/": WEB / "calibrate.html", "/calibrate": WEB / "calibrate.html", "/calibrate.js": WEB / "calibrate.js", "/calibrate_match.js": WEB / "calibrate_match.js", "/rectangle.js": WEB / "rectangle.js",
+    paths = {"/": WEB / "calibrate.html", "/calibrate": WEB / "calibrate.html", "/calibrate.js": WEB / "calibrate.js", "/calibrate_match.js": WEB / "calibrate_match.js",
+             "/calibrate_coverage.js": WEB / "calibrate_coverage.js", "/rectangle.js": WEB / "rectangle.js",
              "/sync": WEB / "sync.html", "/sync.js": WEB / "sync.js", "/playback.js": WEB / "playback.js", "/style.css": WEB / "style.css"}
     cameras = []
     revisions = {}
@@ -225,7 +229,8 @@ def make_calibration_handler(project, preview_dir=None):
                         "offset_seconds": camera["offset_seconds"],
                         "duration_seconds": camera["video"]["duration_seconds"],
                         "codec_fourcc": camera["video"].get("codec_fourcc")})
-    manifest = json.dumps({"name": project.get("name", "WalkFlows"), "cameras": cameras},
+    manifest = json.dumps({"name": project.get("name", "WalkFlows"), "cameras": cameras,
+                           "plane_coverage": saved_plane_coverage(project["cameras"])},
                           ensure_ascii=False).encode("utf-8")
 
     class CalibrationHandler(RangeHandler):
