@@ -11,36 +11,42 @@
   </details>
 </header>
 <section id="heatmap" class="camera-heatmap" aria-labelledby="heat-heading">
-  <h2 id="heat-heading">热力图</h2>
-  <p class="hint">看哪里活动多、哪些通道更常经过。点击热区可就在这里回看录像。</p>
+  <div class="heat-heading-row">
+    <h2 id="heat-heading">热力图</h2>
+    <a class="floor-link" href="#floor">共同平面热图</a>
+  </div>
   <form id="heat-controls">
     <fieldset id="heat-fieldset" disabled>
-      <label id="heat-camera-control">相机 <select id="heat-camera"></select></label>
-      <span id="heat-single-camera" hidden></span>
-      <label>A 开始（秒） <input id="heat-start" type="number" min="0" step="any" required></label>
-      <label>A 结束（秒） <input id="heat-end" type="number" min="0" step="any" required></label>
-      <label><input id="heat-compare" type="checkbox"> 对比两个时段</label>
-      <label id="heat-compare-timing" hidden>B 开始（秒） <input id="heat-compare-start" type="number" min="0" step="any" required disabled></label>
-      <button type="submit">更新热图</button>
+      <div class="heat-control-group">
+        <label id="heat-camera-control">相机 <select id="heat-camera"></select></label>
+        <span id="heat-single-camera" hidden></span>
+        <label class="heat-compare-toggle"><input id="heat-compare" type="checkbox"> 对比两个时段</label>
+      </div>
+      <div class="heat-control-group heat-time-fields">
+        <label>A 开始（秒） <input id="heat-start" type="number" min="0" step="any" required></label>
+        <label>A 结束（秒） <input id="heat-end" type="number" min="0" step="any" required></label>
+        <label id="heat-compare-timing" hidden>B 开始（秒） <input id="heat-compare-start" type="number" min="0" step="any" required disabled></label>
+        <button type="submit">更新热图</button>
+      </div>
     </fieldset>
   </form>
   <p id="heat-window-error" class="error" role="status"></p>
-  <p id="heat-comparison-note" class="hint" hidden>两图使用同一机位、同帧数和同一色标。点击热区回看对应时段。</p>
-  <p class="hint heat-scale"><span aria-hidden="true"></span> 每格 0–100 条观察/百帧，达到上限后颜色不再加深。透视、遮挡和脚点估计会影响热区。</p>
-  <div class="heat-quality">
-    <label><input id="heat-omit-lower-edge" type="checkbox" disabled> 暂不计入疑似截断脚点</label>
-    <p class="hint">虚线格包含贴近分析画面下缘的估计脚点，可能因人体被截断而偏移。可切换复核。</p>
-  </div>
+  <p id="heat-comparison-note" class="hint" hidden>同一机位、同帧数、同色标。</p>
+  <p class="hint heat-scale"><span aria-hidden="true"></span> 0–100 条观察／百帧</p>
   <div id="heat-workspace">
   <div class="heat-summary">
-  <div id="heat-views">
-    <div>
+  <div class="heat-period-picker" id="heat-period-picker" role="group" aria-label="切换热图时段" hidden>
+    <button type="button" id="heat-period-a" aria-pressed="true" aria-controls="heat-primary-panel">时段 A</button>
+    <button type="button" id="heat-period-b" aria-pressed="false" aria-controls="heat-compare-panel">时段 B</button>
+  </div>
+  <div id="heat-views" data-active-period="0">
+    <div class="heat-period" id="heat-primary-panel" tabindex="-1" role="group" aria-label="时段 A 热图">
       <h3 id="heat-primary-heading" hidden>时段 A</h3>
       <p id="heat-status" role="status">正在加载相机与活动观察。</p>
       <canvas id="heat-camera-canvas" width="480" height="270" aria-label="选定相机的时段 A 活动热力图"></canvas>
       <div id="heat-links" class="heat-links" aria-label="回看时段 A 的主要热区"></div>
     </div>
-    <div id="heat-compare-panel" hidden>
+    <div class="heat-period" id="heat-compare-panel" tabindex="-1" role="group" aria-label="时段 B 热图" hidden>
       <h3>时段 B</h3>
       <p id="heat-compare-status" role="status"></p>
       <canvas id="heat-compare-canvas" width="480" height="270" aria-label="选定相机的时段 B 活动热力图"></canvas>
@@ -65,6 +71,13 @@
     <h3>活动变化最大的区域</h3>
     <p id="heat-change-empty" class="hint" hidden>这两个时段的各格观察数相同。</p>
     <ul id="heat-change-list" class="heat-change-list"></ul>
+  </div>
+  <div class="heat-quality">
+    <label><input id="heat-omit-lower-edge" type="checkbox" disabled> 暂不计入疑似截断脚点</label>
+    <details>
+      <summary>怎么看热图</summary>
+      <p class="hint">达到每百帧 100 条时颜色饱和。透视和遮挡会影响分布。虚线格含贴近画面下缘的脚点，可回看原片核对。</p>
+    </details>
   </div>
 </section>
 <details id="advanced-review">

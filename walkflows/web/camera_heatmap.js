@@ -111,14 +111,30 @@ function setupCameraHeatmap(cards) {
   const start = $("heat-start"), end = $("heat-end"), compare = $("heat-compare");
   const compareFrom = $("heat-compare-start"), omitLowerEdge = $("heat-omit-lower-edge");
   const panels = [
-    {canvas: $("heat-camera-canvas"), status: $("heat-status"), links: $("heat-links")},
-    {canvas: $("heat-compare-canvas"), status: $("heat-compare-status"), links: $("heat-compare-links")}
+    {element: $("heat-primary-panel"), canvas: $("heat-camera-canvas"), status: $("heat-status"), links: $("heat-links")},
+    {element: $("heat-compare-panel"), canvas: $("heat-compare-canvas"), status: $("heat-compare-status"), links: $("heat-compare-links")}
   ];
   const evidence = setupHeatEvidence();
   $("heat-camera-control").hidden = cards.length === 1;
   $("heat-single-camera").hidden = cards.length !== 1;
   $("heat-single-camera").textContent = "相机 " + cards[0].camera.id;
-  let card, appliedRanges = [], appliedWindows = [], selectedCell = null;
+  let card, appliedRanges = [], appliedWindows = [], selectedCell = null, activePeriod = 0;
+  const periodButtons = [$("heat-period-a"), $("heat-period-b")];
+
+  function selectPeriod(index) {
+    activePeriod = index;
+    $("heat-views").dataset.activePeriod = String(index);
+    periodButtons.forEach((button, period) => button.setAttribute("aria-pressed", String(period === index)));
+  }
+
+  periodButtons.forEach((button, index) => {
+    button.addEventListener("click", () => {
+      evidence.close();
+      selectedCell = null;
+      selectPeriod(index);
+      draw();
+    });
+  });
 
   function draw() {
     if (!card || !appliedWindows.length) return;
@@ -133,6 +149,7 @@ function setupCameraHeatmap(cards) {
   function reviewCell(panelIndex, index, trigger) {
     const cell = appliedWindows[panelIndex]?.cells[index];
     if (!cell?.count) return;
+    selectPeriod(panelIndex);
     selectedCell = index;
     draw();
     evidence.show(card, cell, appliedWindows[panelIndex].bounds, index,
@@ -157,6 +174,8 @@ function setupCameraHeatmap(cards) {
   function renderWindows() {
     const isComparison = appliedRanges.length === 2;
     $("heat-views").classList.toggle("heat-comparison", isComparison);
+    $("heat-period-picker").hidden = !isComparison;
+    selectPeriod(isComparison ? activePeriod : 0);
     $("heat-compare-panel").hidden = !isComparison;
     $("heat-primary-heading").hidden = !isComparison;
     $("heat-comparison-note").hidden = !isComparison;
@@ -266,7 +285,9 @@ function setupCameraHeatmap(cards) {
         cameraHeatWindows(card.camera, start.valueAsNumber, end.valueAsNumber, end.valueAsNumber);
       } catch {
         start.value = "0";
-        end.value = String(Math.floor(frames / 2) / fps);
+        const midpoint = Math.floor(frames / 2) / fps;
+        const shorter = Math.floor(midpoint * 1000) / 1000;
+        end.value = String(shorter && heatFrameEdge(card.camera, shorter) === Math.floor(frames / 2) ? shorter : midpoint);
       }
       compareFrom.value = end.value;
     }
@@ -278,7 +299,7 @@ function setupCameraHeatmap(cards) {
       const column = Math.floor((event.clientX - rect.left) * HEAT_COLUMNS / rect.width);
       const row = Math.floor((event.clientY - rect.top) * HEAT_ROWS / rect.height);
       if (column >= 0 && column < HEAT_COLUMNS && row >= 0 && row < HEAT_ROWS) {
-        reviewCell(panelIndex, row * HEAT_COLUMNS + column, form.querySelector("button[type=submit]"));
+        reviewCell(panelIndex, row * HEAT_COLUMNS + column, panels[panelIndex].element);
       }
     });
   });
@@ -384,8 +405,8 @@ function setupHeatEvidence() {
     else if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seekFrame();
     title.focus({preventScroll: true});
     const box = panel.getBoundingClientRect();
-    if (box.bottom < 0 || box.top > window.innerHeight - 90) {
-      panel.scrollIntoView({block: "nearest"});
+    if (window.matchMedia("(max-width: 1179px)").matches || box.bottom < 0 || box.top > window.innerHeight - 90) {
+      panel.scrollIntoView({block: "start", behavior: "instant"});
     }
   }
   return {show, close};

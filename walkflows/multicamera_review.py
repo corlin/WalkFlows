@@ -92,7 +92,8 @@ def make_handler(directory, preview_dir=None, display_name=None):
              "/sync": WEB / "sync.html", "/sync.js": WEB / "sync.js",
              "/calibrate": WEB / "calibrate.html", "/calibrate.js": WEB / "calibrate.js", "/calibrate_match.js": WEB / "calibrate_match.js",
              "/calibrate_coverage.js": WEB / "calibrate_coverage.js",
-             "/rectangle.js": WEB / "rectangle.js", "/playback.js": WEB / "playback.js", "/style.css": WEB / "style.css"}
+             "/rectangle.js": WEB / "rectangle.js", "/playback.js": WEB / "playback.js", "/style.css": WEB / "style.css",
+             "/setup-responsive.css": WEB / "setup-responsive.css"}
     preview_root, previews = _load_previews(preview_dir, sources, run_sha=file_sha256(directory / "run.json"))
     revisions = {}
     cameras = []
@@ -202,7 +203,8 @@ def make_calibration_handler(project, preview_dir=None):
     """Expose only project videos and a sanitized calibration interface."""
     paths = {"/": WEB / "calibrate.html", "/calibrate": WEB / "calibrate.html", "/calibrate.js": WEB / "calibrate.js", "/calibrate_match.js": WEB / "calibrate_match.js",
              "/calibrate_coverage.js": WEB / "calibrate_coverage.js", "/rectangle.js": WEB / "rectangle.js",
-             "/sync": WEB / "sync.html", "/sync.js": WEB / "sync.js", "/playback.js": WEB / "playback.js", "/style.css": WEB / "style.css"}
+             "/sync": WEB / "sync.html", "/sync.js": WEB / "sync.js", "/playback.js": WEB / "playback.js", "/style.css": WEB / "style.css",
+             "/setup-responsive.css": WEB / "setup-responsive.css"}
     cameras = []
     revisions = {}
     preview_root, previews = _load_previews(preview_dir, project["cameras"])

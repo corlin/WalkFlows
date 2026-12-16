@@ -71,13 +71,27 @@ button:disabled{cursor:not-allowed}
 
 .camera-heatmap{padding:18px;margin-bottom:20px;border:1px solid #dce5ee;border-radius:12px;background:white}
 .camera-heatmap h2{margin:0;font-size:20px}
-.camera-heatmap fieldset{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;border:0;margin:0;padding:0;min-width:0}
+.camera-heatmap fieldset{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:end;border:0;margin:0;padding:0;min-width:0}
+.heat-heading-row{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;column-gap:12px;margin-bottom:8px}
+.floor-link{display:inline-flex;align-items:center;min-height:44px;color:#174f44;font-size:14px;font-weight:650}
+.heat-control-group{display:flex;flex-wrap:wrap;align-items:end;gap:8px 10px;min-width:0}
+.heat-control-group label{min-width:0;font-size:14px}
+.heat-camera-label,#heat-camera-control,.heat-time-fields label{display:grid;gap:4px}
+.heat-compare-toggle{display:flex;align-items:center;gap:6px;min-height:44px}
+.heat-time-fields button[type=submit]{background:#174f44;color:#fff;border-color:#174f44;font-weight:650}
 .camera-heatmap input,.camera-heatmap select{padding:6px;border:1px solid #aebdcc;border-radius:5px}
 .camera-heatmap input{width:7rem}
+.camera-heatmap :is(input:not([type=checkbox]),select,button){min-height:44px;font:inherit;font-size:16px}
+.camera-heatmap :is(.heat-links button,.heat-change-list button,#heat-evidence-close){font-size:14px}
 .camera-heatmap button{padding:7px 10px;border:1px solid #a8c6c0;border-radius:6px;background:#f1faf7;color:#174f44;cursor:pointer}
 #heat-status,#heat-compare-status{margin:10px 0;font-size:14px;color:#304458}
 #heat-camera-canvas,#heat-compare-canvas{display:block;max-width:100%;max-height:60vh;width:auto;height:auto;background:#17232d;border-radius:8px;cursor:pointer}
 .heat-links{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.heat-links button{text-align:left;line-height:1.35}
+.heat-scale,#heat-comparison-note{margin:8px 0}
+.heat-period{min-width:0;scroll-margin-top:12px}
+.heat-period-picker{display:none}
+.heat-period-picker button[aria-pressed=true]{background:#174f44;color:#fff}
 .heat-scale span{display:inline-block;width:3rem;height:.65em;background:linear-gradient(90deg,#ffe48a,#ff4716);margin-right:.35em}
 
 .camera-heatmap input[type=checkbox]{width:auto}
@@ -87,21 +101,32 @@ button:disabled{cursor:not-allowed}
 .heat-change-list{margin:0;padding-left:20px;font-size:14px}
 .heat-change-list li{margin:5px 0}
 .heat-change-list button{margin-left:6px}
-@media(max-width:680px){#heat-views.heat-comparison{grid-template-columns:1fr}}
+@media(max-width:719px){
+  #heat-views.heat-comparison{grid-template-columns:minmax(0,1fr)}
+  .heat-period-picker{display:flex;gap:8px;margin-bottom:8px}
+  .heat-period-picker button{flex:1}
+  .heat-comparison[data-active-period="0"] #heat-compare-panel,
+  .heat-comparison[data-active-period="1"] #heat-primary-panel,
+  .heat-comparison .heat-period h3{display:none}
+}
+@media(min-width:720px){
+  .heat-comparison .heat-period{display:grid;grid-template-rows:subgrid;grid-row:span 4;row-gap:4px;align-items:start}
+}
 
 .review-header{margin-bottom:14px;align-items:center}
 .review-header h1{margin:3px 0}
 .review-header p{margin:0;color:#526579;font-size:14px}
 .review-settings summary,#advanced-review>summary{cursor:pointer;color:#174f44;font-weight:650}
-.review-settings{position:relative}
+.review-settings{position:relative;flex:none}
+.review-settings summary{display:list-item;min-height:44px;padding-block:10px}
 .review-settings nav{position:absolute;right:0;z-index:2;min-width:8rem;background:#fff;border:1px solid #dce5ee;border-radius:8px;box-shadow:0 5px 18px #18253b18;padding:4px}
-.review-settings nav a{display:block;padding:7px 10px;color:#174f44}
+.review-settings nav a{display:flex;align-items:center;min-height:44px;padding:7px 10px;color:#174f44}
 #advanced-review{padding:12px 16px;border:1px solid #dce5ee;border-radius:10px;background:#fff}
 #advanced-review>summary span{font-size:13px;font-weight:400;color:#526579;margin-left:8px}
 #advanced-review[open]>summary{margin-bottom:12px}
 #heat-workspace{display:grid;gap:16px;align-items:start}
 .heat-summary{min-width:0}
-#heat-evidence{min-width:0;padding:12px;border:1px solid #dce5ee;border-radius:10px;background:#f5f9fc}
+#heat-evidence{min-width:0;padding:12px;border:1px solid #dce5ee;border-radius:10px;background:#f5f9fc;scroll-margin-top:12px}
 #heat-evidence header{align-items:center;gap:8px}
 #heat-evidence h3,#heat-evidence p{margin:5px 0 8px}
 #heat-evidence h3{font-size:16px}
@@ -111,8 +136,24 @@ button:disabled{cursor:not-allowed}
 #heat-evidence-cell,#heat-evidence-point{position:absolute;pointer-events:none}
 #heat-evidence-cell{border:2px solid #ffe082;box-shadow:0 0 0 1px #17232d}
 #heat-evidence-point{width:9px;height:9px;border:1px solid #17232d;border-radius:50%;background:#ffe082;transform:translate(-50%,-50%)}
-@media(min-width:900px){#heat-workspace.has-evidence{grid-template-columns:minmax(0,2fr) minmax(250px,1fr)}#heat-evidence{position:sticky;top:12px}}
+@media(min-width:1180px){#heat-workspace.has-evidence{grid-template-columns:minmax(0,2fr) minmax(250px,1fr)}#heat-evidence{position:sticky;top:12px}}
 
-.heat-quality{display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 14px;margin:8px 0 12px}
+.heat-quality{display:flex;align-items:start;flex-wrap:wrap;gap:4px 16px;margin-top:12px;border-top:1px solid #e1e9ee;padding-top:6px}
+.heat-quality label{display:flex;gap:6px;align-items:center;min-height:44px}
+.heat-quality details summary{min-height:44px;padding-block:10px;font-size:14px;color:#174f44}
+@media(max-width:600px){
+  .review-header{gap:4px 14px;flex-wrap:wrap;margin-bottom:6px}
+  .review-header h1{font-size:21px}
+  .camera-heatmap{padding:12px}
+  .camera-heatmap fieldset{display:grid;gap:8px}
+  .heat-control-group{justify-content:space-between}
+  .heat-time-fields{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:end}
+  .heat-time-fields input{width:100%}
+  #heat-compare-timing[hidden] + button{grid-column:1 / -1}
+  #heat-workspace{gap:10px}
+  .heat-links{display:grid;grid-template-columns:minmax(0,1fr)}
+  .heat-quality{gap:0 12px}
+}
+@media(prefers-reduced-motion:reduce){:root{scroll-behavior:auto}}
 .heat-quality label{color:#304458;font-size:14px}
 .heat-quality .hint{margin:0}
