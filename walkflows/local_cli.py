@@ -105,10 +105,10 @@ def main(argv=None):
     q=sub.add_parser('serve',help='serve the existing bundle on loopback');q.add_argument('--port',type=int,default=8767)
     project=sub.add_parser('project-validate',help='validate generic local video inputs without running inference');project.add_argument('--config',required=True,help='JSON camera configuration')
     run=sub.add_parser('project-run',help='run sequential per-camera detection and tracking');run.add_argument('--config',required=True);run.add_argument('--output',required=True);run.add_argument('--weights',default=str(ROOT/'data/models/yolo11n.pt'));run.add_argument('--device',default='cpu',help='CPU or CUDA device, for example cpu or 0');run.add_argument('--resume',action='store_true',help='reuse verified completed cameras in an interrupted or failed run');run.add_argument('--image-size',type=int,default=640,help='model input size, a multiple of 32');run.add_argument('--confidence',type=float,default=0.25,help='person detection confidence threshold')
-    review=sub.add_parser('project-review',help='review a completed generic run on loopback');review.add_argument('--output',required=True);review.add_argument('--port',type=int,default=8768);review.add_argument('--preview-dir',help='verified playback-copy bundle');review.add_argument('--display-name',help='friendly project title without changing provenance')
+    review=sub.add_parser('project-review',help='review a completed generic run on loopback');review.add_argument('--output',required=True);review.add_argument('--port',type=int,default=8768);review.add_argument('--preview-dir',help='verified playback-copy bundle');review.add_argument('--display-name',help='friendly project title without changing provenance');review.add_argument('--allow-host',action='append',default=[],metavar='IP',help='allow requests to this Windows LAN IPv4 address through a local forwarder')
     calibration=sub.add_parser('project-calibrate',help='fit a plane mapping from matching points');calibration.add_argument('--points',required=True,help='JSON with image_points and plane_points')
     checkcal=sub.add_parser('project-check-calibration',help='evaluate separately supplied check points against a camera mapping');checkcal.add_argument('--config',required=True);checkcal.add_argument('--camera',required=True);checkcal.add_argument('--points',required=True,help='JSON with independent image_points and plane_points')
-    calui=sub.add_parser('project-calibration-ui',help='select calibration points from project videos');calui.add_argument('--config',required=True);calui.add_argument('--port',type=int,default=8769);calui.add_argument('--preview-dir',help='verified playback-copy bundle')
+    calui=sub.add_parser('project-calibration-ui',help='select calibration points from project videos');calui.add_argument('--config',required=True);calui.add_argument('--port',type=int,default=8769);calui.add_argument('--preview-dir',help='verified playback-copy bundle');calui.add_argument('--allow-host',action='append',default=[],metavar='IP',help='allow a Windows LAN IPv4 address')
     applycal=sub.add_parser('project-apply-calibration',help='create a new project config with a fitted mapping');applycal.add_argument('--config',required=True);applycal.add_argument('--camera',required=True);applycal.add_argument('--points',required=True);applycal.add_argument('--output',required=True)
     batchcal=sub.add_parser('project-apply-calibration-bundle',help='apply complete multi-camera points');batchcal.add_argument('--config',required=True);batchcal.add_argument('--bundle',required=True);batchcal.add_argument('--output',required=True)
     create=sub.add_parser('project-create',help='create a validated video project');create.add_argument('--name',required=True);create.add_argument('--camera',action='append',default=[],metavar='ID=PATH');create.add_argument('--normalized-camera',action='append',default=[],metavar='ID=DIR',help='completed normalization bundle');create.add_argument('--offset',action='append',default=[],metavar='ID=SECONDS');create.add_argument('--output',required=True)
@@ -130,6 +130,7 @@ def main(argv=None):
     workflow.add_argument('--device',default='cpu')
     workflow.add_argument('--config-port',type=int,default=8769)
     workflow.add_argument('--review-port',type=int,default=8768)
+    workflow.add_argument('--allow-host',action='append',default=[],metavar='IP',help='allow a Windows LAN IPv4 address during setup and review')
     workflow.add_argument('--non-interactive',action='store_true',help='use supplied mapping and offsets without prompting')
     workflow.add_argument('--no-serve',action='store_true',help='finish after processing')
     args=parser.parse_args(argv)
@@ -143,7 +144,7 @@ def main(argv=None):
                 cid,path=spec.split('=',1);cameras.append({'id':cid,'path':path})
             run_workflow(args.name,cameras,args.workspace,args.weights,args.device,args.config_port,args.review_port,
                          mapping_config=args.mapping_config,offsets_file=args.offsets_file,
-                         non_interactive=args.non_interactive,no_serve=args.no_serve,preview_dir=args.preview_dir)
+                         non_interactive=args.non_interactive,no_serve=args.no_serve,preview_dir=args.preview_dir,allow_hosts=args.allow_host)
         except (ValueError,OSError,KeyError,TypeError,RuntimeError) as error:
             print('Workflow failed: '+str(error),file=sys.stderr);return 1
         return 0
@@ -257,7 +258,7 @@ def main(argv=None):
     if args.command=='project-calibration-ui':
         from walkflows.multicamera_project import build_project
         from walkflows.multicamera_review import serve_calibration
-        try:serve_calibration(build_project(args.config,allow_no_overlap=True),args.port,preview_dir=args.preview_dir)
+        try:serve_calibration(build_project(args.config,allow_no_overlap=True),args.port,preview_dir=args.preview_dir,allow_hosts=args.allow_host)
         except (ValueError,OSError,KeyError) as error:print('Cannot open calibration: '+str(error),file=sys.stderr);return 1
         return 0
     if args.command=='project-calibrate':
@@ -268,7 +269,7 @@ def main(argv=None):
         print(json.dumps(result,indent=2));return 0
     if args.command=='project-review':
         from walkflows.multicamera_review import serve as serve_project
-        try:serve_project(args.output,args.port,preview_dir=args.preview_dir,display_name=args.display_name)
+        try:serve_project(args.output,args.port,preview_dir=args.preview_dir,display_name=args.display_name,allow_hosts=args.allow_host)
         except (ValueError,OSError,KeyError) as error:print('Cannot review project: '+str(error),file=sys.stderr);return 1
         return 0
     if args.command=='project-run':

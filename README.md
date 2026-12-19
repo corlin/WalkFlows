@@ -69,6 +69,29 @@ status 显示输入与回放包的来源状态，不执行 GPU 健康检查。bu
 
 下载到 Windows 的对应点文件须先使用 WSL 可访问的路径，例如 `/mnt/c/Users/.../Downloads/...`；不要把示例坐标当作实际场地。录像偏移、平面坐标和对应点须根据实际场地确定；没有标定时仍可查看单镜观察。结果包含近邻候选、区域事件和观察热度，但跨镜身份、去重人数及事件准确率尚未验证。浏览器不支持的编码可能无法播放。续跑和标定方法见 [通用流程](desc/80-generic-import-work.md)，参考邻近对照见 [评估记录](desc/82-generic-reference-evaluation.md)。已有操作验收使用两组六路样本；1、3、5 路的代表性操作验收尚待完成。该流程尚未完成下一阶段 MVP 的全部验收。
 
+## 手机、平板与 PC 局域网访问
+
+通过 Windows 私有网络提供统一入口 `http://<Windows 局域网 IPv4>:9108/`，PC 也可继续使用 `http://127.0.0.1:9108/`。移动设备需接入同一局域网。以下用文档示例地址 192.0.2.10 和示例子网 192.0.2.0/24，配置时须替换为实际私有网络地址及子网。
+
+WSL2 中用已有普通用户和 `.venv` 运行，复用当前结果目录：
+
+~~~bash
+.venv/bin/python -m walkflows project-review --output /path/run --port 9108 --allow-host 192.0.2.10
+~~~
+
+统一导入工作流也可以指定 `--config-port 9108 --review-port 9108 --allow-host 192.0.2.10`，配置和结果按阶段复用同一端口。配置与热区查看可通过手机浏览器操作，下载的标定文件仍需按现有流程导入。
+
+Windows NAT 转发和防火墙配置由管理员 PowerShell 执行。首次配置时依据实际 LAN 地址创建以下规则，代理和防火墙规则重启后仍保留。Windows 局域网 IP 改变时需更新相应配置。
+
+~~~powershell
+$lan = '192.0.2.10'
+$adapter = Get-NetIPAddress -AddressFamily IPv4 -IPAddress $lan
+New-NetFirewallRule -Name WalkFlows-LAN-TCP-9108 -DisplayName 'WalkFlows LAN 9108' -Direction Inbound -Action Allow -Protocol TCP -LocalPort 9108 -LocalAddress $lan -RemoteAddress '192.0.2.0/24' -InterfaceAlias $adapter.InterfaceAlias -Profile Private
+netsh interface portproxy add v4tov4 listenaddress=$lan listenport=9108 connectaddress=127.0.0.1 connectport=9108
+~~~
+
+端口转发使用 Windows 自身的 WSL 回环转发，WSL 的 NAT 地址变化时可继续使用。上述配置依赖 Windows 的 localhost 转发处于可用状态，先恢复 WSL 结果服务即可。若 Windows 地址或其子网变化，管理员需调整原有 9108 转发和防火墙规则，并使用新的 `--allow-host`。网络代理须让该地址直连。服务使用 HTTP 且当前没有用户登录，适用于受信任的私有局域网。
+
 ## 可选：直接姿态跟踪实验
 
 该实验使用额外的已固定权重，并在两路主要摄像头上直接进行姿态检测和局部跟踪；其余视角沿用原基线。已准备好常规 site03 结果后运行：

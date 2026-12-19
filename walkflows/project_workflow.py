@@ -52,9 +52,9 @@ def prepare_project(name,cameras,workspace,*,mapping_config=None):
     return output
 
 
-def configure_interactively(config,workspace,port,*,preview_dir=None):
+def configure_interactively(config,workspace,port,*,preview_dir=None,allow_hosts=()):
     project=build_project(config,allow_no_overlap=True)
-    base_handler=make_calibration_handler(project,preview_dir=preview_dir)
+    base_handler=make_calibration_handler(project,preview_dir=preview_dir,allow_hosts=allow_hosts)
     class QuietHandler(base_handler):
         def log_message(self,format,*args):
             pass
@@ -98,7 +98,7 @@ def configure_interactively(config,workspace,port,*,preview_dir=None):
         server.shutdown();server.server_close();thread.join()
 
 
-def process_and_review(config,workspace,weights,device,port,*,no_serve=False,preview_dir=None):
+def process_and_review(config,workspace,weights,device,port,*,no_serve=False,preview_dir=None,allow_hosts=()):
     project=build_project(config)
     result=workspace/"result"
     stopped=threading.Event()
@@ -122,12 +122,12 @@ def process_and_review(config,workspace,weights,device,port,*,no_serve=False,pre
     print("处理完成："+str(result),flush=True)
     if not no_serve:
         print("结果页面服务运行中；按 Ctrl-C 停止。",flush=True)
-        serve_review(result,port,preview_dir=preview_dir)
+        serve_review(result,port,preview_dir=preview_dir,allow_hosts=allow_hosts)
     return result
 
 
 def run_workflow(name,cameras,workspace,weights,device,config_port,review_port,
-                 *,mapping_config=None,offsets_file=None,non_interactive=False,no_serve=False,preview_dir=None):
+                 *,mapping_config=None,offsets_file=None,non_interactive=False,no_serve=False,preview_dir=None,allow_hosts=()):
     workspace=Path(workspace).expanduser().resolve()
     config=prepare_project(name,cameras,workspace,mapping_config=mapping_config)
     print("项目配置："+str(config),flush=True)
@@ -142,10 +142,10 @@ def run_workflow(name,cameras,workspace,weights,device,config_port,review_port,
     if offsets_file:
         target=workspace/"timed.json"
         apply_offsets(config,local_path(offsets_file),target);config=target
-    if not non_interactive:config=configure_interactively(config,workspace,config_port,preview_dir=preview_dir)
+    if not non_interactive:config=configure_interactively(config,workspace,config_port,preview_dir=preview_dir,allow_hosts=allow_hosts)
     print("将使用配置："+str(config),flush=True)
     final_project=build_project(config)
     missing=[camera["id"] for camera in final_project["cameras"] if camera["homography"] is None]
     if missing:
         print("未标定："+ "、".join(missing)+"；这些镜头仅显示单镜观察，不能生成平面候选。",flush=True)
-    return process_and_review(config,workspace,weights,device,review_port,no_serve=no_serve,preview_dir=preview_dir)
+    return process_and_review(config,workspace,weights,device,review_port,no_serve=no_serve,preview_dir=preview_dir,allow_hosts=allow_hosts)

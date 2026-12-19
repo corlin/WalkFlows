@@ -1,4 +1,4 @@
-"""Serve a completed generic run on loopback with explicit file allowlisting."""
+"""Serve project review with explicit file and HTTP Host allowlists."""
 import json
 import math
 from http.server import ThreadingHTTPServer
@@ -10,6 +10,40 @@ from walkflows.plane_calibration import saved_plane_coverage
 from walkflows.review_server import RangeHandler
 
 WEB = Path(__file__).resolve().parent / "web"
+
+
+class ProjectRangeHandler(RangeHandler):
+    # Windows LAN forwarding maintains the same request Host and server port.
+    allowed_hosts = frozenset(("localhost", "127.0.0.1", "[::1]"))
+
+    def host_allowed(self):
+        headers = self.headers.get_all("Host", [])
+        port = self.server.server_port
+        if len(headers) == 1 and headers[0].lower() in {
+            host + ":" + str(port) for host in self.allowed_hosts
+        }:
+            return True
+        if port == 80 and len(headers) == 1 and headers[0].lower() in self.allowed_hosts:
+            return True
+        self.send_error(403, "Unrecognized WalkFlows host")
+        return False
+
+    def do_GET(self):
+        if self.host_allowed():
+            super().do_GET()
+
+    def do_HEAD(self):
+        if self.host_allowed():
+            super().do_HEAD()
+
+
+def _allow_lan_hosts(handler, hosts):
+    from ipaddress import IPv4Address
+
+    handler.allowed_hosts = handler.allowed_hosts | frozenset(
+        str(IPv4Address(host)) for host in hosts
+    )
+    return handler
 
 
 def _revision_matches(path, route, revisions):
@@ -78,7 +112,7 @@ def _calibration_provenance(camera):
     return safe or None
 
 
-def make_handler(directory, preview_dir=None, display_name=None):
+def make_handler(directory, preview_dir=None, display_name=None, *, allow_hosts=()):
     directory = Path(directory).resolve(strict=True)
     run = json.loads((directory / "run.json").read_text(encoding="utf-8"))
     if run.get("status") != "completed":
@@ -156,9 +190,11 @@ def make_handler(directory, preview_dir=None, display_name=None):
                            "provenance": provenance, "cameras": cameras,
                            "plane_coverage": saved_plane_coverage(sources)}, ensure_ascii=False).encode("utf-8")
 
-    class Handler(RangeHandler):
+    class Handler(ProjectRangeHandler):
         _ground_match_guard=__import__("threading").BoundedSemaphore(1)
         def do_POST(self):
+            if not self.host_allowed():
+                return
             from walkflows.ground_matching import handle_match_request
             handle_match_request(self,{c["id"]:paths["/video/"+c["id"]] for c in cameras},
                                  {c["id"]:c["analysis_roi"] for c in cameras})
@@ -184,11 +220,12 @@ def make_handler(directory, preview_dir=None, display_name=None):
                 return None
             return super().send_head()
 
-    return Handler
+    return _allow_lan_hosts(Handler, allow_hosts)
 
 
-def serve(directory, port, preview_dir=None, display_name=None):
-    handler = make_handler(directory, preview_dir=preview_dir, display_name=display_name)
+def serve(directory, port, preview_dir=None, display_name=None, *, allow_hosts=()):
+    handler = make_handler(directory, preview_dir=preview_dir, display_name=display_name,
+                           allow_hosts=allow_hosts)
     server = ThreadingHTTPServer(("127.0.0.1", port), handler)
     print(f"WalkFlows review: http://127.0.0.1:{server.server_port}/", flush=True)
     try:
@@ -199,7 +236,7 @@ def serve(directory, port, preview_dir=None, display_name=None):
         server.server_close()
 
 
-def make_calibration_handler(project, preview_dir=None):
+def make_calibration_handler(project, preview_dir=None, *, allow_hosts=()):
     """Expose only project videos and a sanitized calibration interface."""
     paths = {"/": WEB / "calibrate.html", "/calibrate": WEB / "calibrate.html", "/calibrate.js": WEB / "calibrate.js", "/calibrate_match.js": WEB / "calibrate_match.js",
              "/calibrate_coverage.js": WEB / "calibrate_coverage.js", "/rectangle.js": WEB / "rectangle.js",
@@ -237,9 +274,11 @@ def make_calibration_handler(project, preview_dir=None):
                            "plane_coverage": saved_plane_coverage(project["cameras"])},
                           ensure_ascii=False).encode("utf-8")
 
-    class CalibrationHandler(RangeHandler):
+    class CalibrationHandler(ProjectRangeHandler):
         _ground_match_guard=__import__("threading").BoundedSemaphore(1)
         def do_POST(self):
+            if not self.host_allowed():
+                return
             from walkflows.ground_matching import handle_match_request
             handle_match_request(self,{c["id"]:paths["/video/"+c["id"]] for c in cameras},
                                  {c["id"]:c["analysis_roi"] for c in cameras})
@@ -265,11 +304,12 @@ def make_calibration_handler(project, preview_dir=None):
                 return None
             return super().send_head()
 
-    return CalibrationHandler
+    return _allow_lan_hosts(CalibrationHandler, allow_hosts)
 
 
-def serve_calibration(project, port, preview_dir=None):
-    server = ThreadingHTTPServer(("127.0.0.1", port), make_calibration_handler(project, preview_dir=preview_dir))
+def serve_calibration(project, port, preview_dir=None, *, allow_hosts=()):
+    handler = make_calibration_handler(project, preview_dir=preview_dir, allow_hosts=allow_hosts)
+    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
     print(f"WalkFlows calibration: http://127.0.0.1:{server.server_port}/", flush=True)
     try:
         server.serve_forever()

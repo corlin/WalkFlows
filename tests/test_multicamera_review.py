@@ -84,12 +84,22 @@ class ReviewTest(unittest.TestCase):
                 "cameras": [{"id": "a", "status": "completed", "decoded_frames": 5,
                              "observations": 1, "observations_sha256": file_sha256(root / "a.csv")}]}
             (root / "run.json").write_text(json.dumps(data))
-            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(root, display_name="示例店铺"))
+            server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(root, display_name="示例店铺", allow_hosts=["192.0.2.10"]))
             thread = threading.Thread(target=server.serve_forever, daemon=True)
             thread.start()
             base = "http://127.0.0.1:" + str(server.server_port)
             try:
                 manifest = json.load(urllib.request.urlopen(base + "/manifest.json"))
+                allowed_host = "192.0.2.10:" + str(server.server_port)
+                alternate = urllib.request.Request(base + "/manifest.json", headers={"Host": allowed_host})
+                with urllib.request.urlopen(alternate) as response:
+                    self.assertEqual(json.load(response), manifest)
+                for method, route in [("GET", "/manifest.json"), ("HEAD", "/video/a"), ("POST", "/ground-match")]:
+                    blocked = urllib.request.Request(base + route, method=method,
+                        headers={"Host": "unexpected.example:" + str(server.server_port)})
+                    with self.assertRaises(urllib.error.HTTPError) as rejected:
+                        urllib.request.urlopen(blocked)
+                    self.assertEqual(rejected.exception.code, 403)
                 self.assertTrue(manifest["review_available"])
                 self.assertEqual(manifest["plane_coverage"]["excluded"], [{"id":"a","reason":"no_calibration"}])
                 self.assertEqual(manifest["name"], "test")
