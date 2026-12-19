@@ -106,6 +106,7 @@ function render() {
   $("coverage-cancel").disabled=!coverage;
   if(coverage) $("coverage-status").textContent="正在绘制：已选 "+coverage.length+" 个顶点，按地面边界顺序继续。";
   else $("coverage-status").textContent=data().coverage_polygon?"已绘制 "+data().coverage_polygon.length+" 个顶点；请核验地面范围。":"尚未绘制地面区域。";
+  updateMatchButtons();
   updateView();
 }
 function analysisViewSide(camera){

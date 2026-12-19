@@ -1,6 +1,7 @@
 "use strict";
 let matchSnapshot=null, matchGeneration=0, matching=false;
 function clearGroundSuggestions(){
+  $("floor-results").replaceChildren();$("floor-progress").textContent="";
   groundSuggestions=null;matchSnapshot=null;matchGeneration++;
   $("match-list").replaceChildren();
   $("match-details").hidden=true;
@@ -73,6 +74,7 @@ function seekMatchReference(){
     video.currentTime=Math.min(seconds,Math.max(0,video.duration-.001));
 }
 function updateMatchButtons(){
+  $("floor-scan").disabled=matching || cameras.length<2 || !current || !data()?.coverage_polygon || Boolean(coverage||rectangle);
   for(const id of ["match-auto","match-find"])$(id).disabled=matching || cameras.length<2;
 }
 function frameNear(seconds, camera, video){
@@ -201,4 +203,52 @@ $("match-apply").onclick=()=>{
     saveDraft();clearGroundSuggestions();render();
     $("match-status").textContent="已应用 "+chosen.length+" 对候选，请用独立地面点检查，确认后导出整组。";
   }catch(error){$("match-status").textContent=error.message;}
+};
+
+$("floor-scan").onclick=async()=>{
+  clearGroundSuggestions();
+  const generation=matchGeneration, anchor=current, seconds=Number($("time").value);
+  const others=cameras.filter(c=>c.id!==anchor.id);
+  $("view-side").value=analysisViewSide(anchor);updateView();
+  matching=true;
+  updateMatchButtons();
+  try{
+    const frame=frameNear(seconds,anchor,$("video"));
+    for(const camera of others){
+      if(generation!==matchGeneration)return;
+      const time=seconds+(anchor.offset_seconds||0)-(camera.offset_seconds||0);
+      const row=document.createElement("p");
+      $("floor-results").append(row);
+      row.textContent=camera.id+" · 正在搜索…";
+      try{
+        if(time<0 || time>=camera.duration_seconds)throw Error("当前时刻超出这路录像");
+        const payload={mode:"confirmed_floor",reference:anchor.id,target:camera.id,
+          reference_polygon:data().coverage_polygon,reference_frame:frame,
+          target_frame:Math.floor(time*camera.fps+1e-6)};
+        const response=await fetch("/ground-match",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+        if(!response.ok)throw Error("读取或匹配失败");
+        const result=await response.json();
+        if(generation!==matchGeneration)return;
+        row.textContent=camera.id+" · ";
+        if(!result.local_support.hulls){row.append("重叠证据不足");continue;}
+        const button=document.createElement("button");
+        button.textContent="查看局部重叠（"+result.matches.length+" 对）";
+        button.onclick=()=>{
+          $("match-reference").value=camera.id;
+          $("match-reference-time").value=time;
+          $("match-video").src="/video/"+encodeURIComponent(camera.id)+"?v="+encodeURIComponent(camera.video_revision);
+          const hulls=result.local_support.hulls;
+          groundSuggestions={reference:camera.id,target:anchor.id,matches:result.matches.map(p=>({reference:p.target,target:p.reference})),
+            local_support:{hulls:{reference:hulls.target,target:hulls.reference}}};
+          $("match-list").replaceChildren();showMatchList(groundSuggestions,false);
+          $("match-status").textContent="橙色为这对机位的局部匹配范围，请核对是否落在同一块地面。";
+          paint();paintMatchReference();
+        };
+        row.append(button);
+        if(!groundSuggestions)button.click();
+      }catch(error){row.textContent=camera.id+" · "+error.message;}
+    }
+    if(generation===matchGeneration)$("floor-progress").textContent="其他机位搜索完毕。";
+  }catch(error){$("floor-progress").textContent=error.message;}
+  finally{matching=false;updateMatchButtons();}
 };

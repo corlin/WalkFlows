@@ -72,7 +72,7 @@
       <div id="match-list" class="match-list"></div>
     </details>
     <details id="match-guided" class="setup-disclosure">
-      <summary>圈选地面后再寻找</summary>
+      <summary>确认一路地面，自动查找其他机位</summary>
       <div id="coverage-tools" class="coverage-guide">
         <h3>当前相机的地面区域</h3>
         <p class="hint">点「开始画区域」，再到当前画面依次点击至少三个顶点。回到这里完成圈选。</p>
@@ -83,6 +83,8 @@
           <button id="coverage-cancel" type="button" disabled>取消绘制</button>
           <a href="#target-image">返回当前画面选点</a>
         </div>
+        <button id="floor-scan" type="button" disabled>用这块地面查找其他机位</button>
+        <p id="floor-progress" role="status"></p><div id="floor-results"></div>
         <p id="coverage-status" role="status">尚未绘制地面区域。</p>
       </div>
       <p class="hint">将参考机位切为当前机位，圈出同一块可见地面。匹配后核对同编号点，再选择至少四对分散的地面点。参考相机未标定时使用参考画面像素坐标。</p>

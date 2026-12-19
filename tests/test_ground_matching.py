@@ -114,6 +114,23 @@ class GroundMatchingTest(unittest.TestCase):
                         x,y=pair[side]
                         self.assertTrue(160<=x<320 and 80<=y<240)
                     np.testing.assert_allclose(np.asarray(pair["target"])-pair["reference"],[7,5],atol=2)
+                one_side = dict(preview, mode="confirmed_floor",
+                                reference_polygon=[[170,10],[305,10],[300,215],[230,170],[170,205]])
+                request = urllib.request.Request(base+"/ground-match", data=json.dumps(one_side).encode(),
+                                                 headers={"Origin":base})
+                with urllib.request.urlopen(request) as response:
+                    anchored = json.load(response)
+                self.assertIn("hulls", anchored["local_support"])
+                contour = np.float32(one_side["reference_polygon"])
+                for pair in anchored["matches"]:
+                    self.assertGreaterEqual(cv2.pointPolygonTest(contour,tuple(pair["reference"]),False),0)
+                    np.testing.assert_allclose(np.subtract(pair["target"],pair["reference"]),[7,5],atol=2)
+                one_side["reference_polygon"][0] = [10,10]
+                request = urllib.request.Request(base+"/ground-match", data=json.dumps(one_side).encode(),
+                                                 headers={"Origin":base})
+                with self.assertRaises(urllib.error.HTTPError) as invalid:
+                    urllib.request.urlopen(request)
+                self.assertEqual(invalid.exception.code,400)
                 request=urllib.request.Request(base+"/ground-match",data=body,headers={"Origin":"http://example.org"})
                 with self.assertRaises(urllib.error.HTTPError) as bad:urllib.request.urlopen(request)
                 self.assertEqual(bad.exception.code,403)

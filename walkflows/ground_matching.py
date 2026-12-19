@@ -256,6 +256,29 @@ def local_match_support(matches, reference_search, target_search):
             "search_area_fractions":fractions, "hulls":hulls}
 
 
+def confirmed_floor_matches(reference, target, polygon, reference_roi, target_roi):
+    """Constrain the anchor to confirmed floor and search the whole target analysis view."""
+    def bounds(image, roi):
+        height, width = image.shape[:2]
+        x, y, w, h = roi or (0, 0, width, height)
+        if min(x, y) < 0 or min(w, h) < 2 or x+w > width or y+h > height:
+            raise ValueError("invalid analysis region")
+        return [[x,y], [x+w-1,y], [x+w-1,y+h-1], [x,y+h-1]]
+
+    if not isinstance(polygon, list) or len(polygon) > 256:
+        raise ValueError("invalid reference polygon")
+    height, width = reference.shape[:2]
+    floor = validate_coverage_polygon(polygon, bounds(reference, reference_roi), width, height)
+    search = bounds(target, target_roi)
+    result = suggest_ground_matches(reference, target, floor, search)
+    for side, region in (("reference", floor), ("target", search)):
+        contour = np.asarray(region, np.float32)
+        result["matches"] = [p for p in result["matches"]
+                             if cv2.pointPolygonTest(contour, tuple(map(float, p[side])), False) >= 0]
+    result["local_support"] = local_match_support(result["matches"], floor, search)
+    return result
+
+
 def handle_match_request(handler, cameras, analysis_rois):
     """Read-only matching for explicitly exposed cameras, bounded and same-origin."""
     import json
@@ -297,11 +320,14 @@ def handle_match_request(handler, cameras, analysis_rois):
                 return frame
             finally:cap.release()
         mode = request.get("mode", "manual_regions")
-        if mode not in ("search_preview", "manual_regions"):
+        if mode not in ("search_preview", "manual_regions", "confirmed_floor"):
             raise ValueError("invalid match mode")
         reference=frame_for(ref,request["reference_frame"])
         target_frame=frame_for(target,request["target_frame"])
-        if mode == "search_preview":
+        if mode == "confirmed_floor":
+            result = confirmed_floor_matches(reference, target_frame, request.get("reference_polygon"),
+                                             analysis_rois[ref], analysis_rois[target])
+        elif mode == "search_preview":
             ref_search = _preview_search_polygon(reference, analysis_rois[ref])
             tgt_search = _preview_search_polygon(target_frame, analysis_rois[target])
             result = suggest_ground_matches(reference, target_frame, ref_search, tgt_search)
