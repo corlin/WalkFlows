@@ -102,3 +102,5 @@ site02 跨场景对照发现第二路脚踝覆盖不足；脚点/框底保守混
 - 位置复盘现支持同格、同时段最多三个相隔至少一秒的原片入口，已用两组录像复核，详见 [界面主线](94-mvp-interface-organization.md)。
 
 - 首页已落地 Flow《同地复看》第一版，同一画布切换 A/B，保留同格原片复核。见 [界面主线](94-mvp-interface-organization.md)。
+
+- 热图空格反馈已接入，同格另一时段证据与下缘过滤原因可原位查看，详见 [界面主线](94-mvp-interface-organization.md)。

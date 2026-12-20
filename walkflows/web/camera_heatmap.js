@@ -149,6 +149,7 @@ function setupCameraHeatmap(cards) {
     button.addEventListener("click", () => {
       evidence.close();
       selectPeriod(index);
+      updateGap();
       draw();
     });
   });
@@ -203,7 +204,42 @@ function setupCameraHeatmap(cards) {
     } catch { $("watch-message").textContent = "此浏览器无法读取已存位置。"; }
   }
 
+  function updateGap() {
+    const heat = appliedWindows[activePeriod];
+    const panel = $("heat-gap");
+    panel.hidden = selectedCell === null || !heat || heat.cells[selectedCell].count > 0;
+    if (panel.hidden) return;
+    const excluded = heat.omitLowerEdge ? heat.lowerEdgeCells[selectedCell] : 0;
+    const other = 1 - activePeriod;
+    const otherCount = appliedWindows[other]?.cells[selectedCell].count || 0;
+    const label = activePeriod ? "B" : "A";
+    $("heat-gap-title").textContent = heatCellLabel(selectedCell) + " · 时段 " + label;
+    const action = $("heat-gap-action");
+    if (excluded) {
+      $("heat-gap-note").textContent = "此格的 " + excluded + " 条脚点观测均被下缘筛选排除。可查看原片判断是否截断。";
+      action.textContent = "计入下缘脚点并回看";
+      action.onclick = () => {
+        omitLowerEdge.checked = false;
+        renderWindows();
+        reviewCell(activePeriod, selectedCell, panels[activePeriod].element);
+      };
+    } else if (otherCount) {
+      const otherLabel = other ? "B" : "A";
+      $("heat-gap-note").textContent = "此时段无有效脚点。另一时段同格有 " + otherCount + " 条观测。";
+      action.textContent = "看时段 " + otherLabel + " 原片";
+      action.onclick = () => reviewCell(other, selectedCell, panels[other].element);
+    } else {
+      $("heat-gap-note").textContent = "此格在所选时段无有效脚点。单镜热格无法确认地面覆盖，遮挡和漏检也会留下空白。";
+      action.textContent = "调整时间范围";
+      action.onclick = () => {
+        start.closest("details").open = true;
+        start.focus();
+      };
+    }
+  }
+
   function updateWatch() {
+    updateGap();
     const active = selectedCell !== null;
     $("watch-actions").hidden = !active;
     $("watch-context").textContent = active ? heatCellLabel(selectedCell) + " · " +

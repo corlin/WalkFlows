@@ -216,3 +216,6 @@ button:disabled{cursor:not-allowed}
   .studio-layout .heat-links { display:flex; flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px }
   .studio-layout .heat-links button { flex:0 0 auto; max-width:78%; }
 }
+
+#heat-gap { margin:10px 0; padding:12px 14px; background:#273b4c; border-inline-start:3px solid #ffc263; border-radius:6px }
+#heat-gap p { margin:5px 0 9px }
