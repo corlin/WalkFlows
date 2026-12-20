@@ -53,6 +53,22 @@
       <div id="heat-compare-links" class="heat-links" aria-label="回看时段 B 的主要热区"></div>
     </div>
   </div>
+  <section aria-labelledby="watch-heading">
+    <h3 id="watch-heading">位置复盘</h3>
+    <label>已存位置 <select id="watch-list"><option value="">选择本录像的位置</option></select></label>
+    <p id="watch-context" aria-live="polite">点选一个热格，可比较同一位置并保存复盘。</p>
+    <div id="watch-actions" hidden>
+      <button type="button" id="watch-a">看 A 原片</button>
+      <button type="button" id="watch-b" hidden>看 B 原片</button>
+      <details><summary>解释这次观察</summary><p id="watch-explanation"></p></details>
+      <details><summary>保存到此浏览器</summary>
+        <label>位置名称 <input id="watch-name" maxlength="48" placeholder="例如入口花台"></label>
+        <label>复盘备注 <input id="watch-note" maxlength="240"></label>
+        <button type="button" id="watch-save">保存位置和时段</button>
+      </details>
+    </div>
+    <p id="watch-message" role="status"></p>
+  </section>
   <p id="heat-backdrop" class="hint"></p>
   </div>
   <section id="heat-evidence" aria-labelledby="heat-evidence-title" hidden>

@@ -130,7 +130,6 @@ function setupCameraHeatmap(cards) {
   periodButtons.forEach((button, index) => {
     button.addEventListener("click", () => {
       evidence.close();
-      selectedCell = null;
       selectPeriod(index);
       draw();
     });
@@ -148,14 +147,115 @@ function setupCameraHeatmap(cards) {
 
   function reviewCell(panelIndex, index, trigger) {
     const cell = appliedWindows[panelIndex]?.cells[index];
-    if (!cell?.count) return;
+    if (!cell) return;
+    if (selectedCell !== index) clearWatchForm();
     selectPeriod(panelIndex);
     selectedCell = index;
+    updateWatch();
     draw();
+    if (!cell.count) { evidence.close(); return; }
     evidence.show(card, cell, appliedWindows[panelIndex].bounds, index,
       appliedWindows.length === 2 ? "时段 " + (panelIndex === 0 ? "A" : "B") : "所选时段",
       trigger, appliedWindows[panelIndex].evidenceAtEdge.has(index));
   }
+
+  // Scope saved observations to this source, processing revision and grid geometry.
+  function watchKey() {
+    const c = card.camera;
+    return "walkflows-watch-v1:" + JSON.stringify([c.id,c.video_revision,c.observations_revision,
+      c.analysis_roi,c.width,c.height,c.fps,c.frames,HEAT_COLUMNS,HEAT_ROWS]);
+  }
+
+  function clearWatchForm() {
+    for (const id of ["watch-list","watch-name","watch-note"]) $(id).value = "";
+    $("watch-message").textContent = "";
+  }
+
+  function readWatches() {
+    const list = JSON.parse(localStorage.getItem(watchKey()) || "[]");
+    if (!Array.isArray(list)) throw Error("无法读取已存位置");
+    return list;
+  }
+
+  function refreshWatchList() {
+    const list = $("watch-list");
+    list.replaceChildren(new Option("选择本录像的位置", ""));
+    try {
+      for (const item of readWatches()) list.add(new Option(item.name, item.name));
+    } catch { $("watch-message").textContent = "此浏览器无法读取已存位置。"; }
+  }
+
+  function updateWatch() {
+    const active = selectedCell !== null;
+    $("watch-actions").hidden = !active;
+    $("watch-context").textContent = active ? heatCellLabel(selectedCell) + " · " +
+      appliedWindows.map((heat,i) => {
+        const count = heat.cells[selectedCell].count;
+        return (i ? "B" : "A") + " " + heat.frameCount + " 帧，" +
+          (count ? count + " 条脚点观测" : "当前条件下无脚点观测");
+      }).join("；") : "点选一个热格，可比较同一位置并保存复盘。";
+    if (active) {
+      const counts = appliedWindows.map(heat => heat.cells[selectedCell].count);
+      const delta = counts[1] - counts[0];
+      const comparison = counts.length === 1 ? "当前查看单一时段。" : delta === 0
+        ? "两个等长时段的脚点观测次数相同。"
+        : "在同一热格和等长时段内，B 比 A " + (delta > 0 ? "多 " : "少 ") + Math.abs(delta) + " 条脚点观测。";
+      $("watch-explanation").textContent = comparison + (counts.some(Boolean)
+        ? " 同一人连续出现会被多次记录。可回看有观测的时段，核对停留、经过或遮挡。"
+        : " 两个条件都会影响零观测的解释：该处是否可见，以及检测是否漏掉了人。");
+    }
+    for (const [i,id] of ["watch-a","watch-b"].entries()) {
+      $(id).hidden = !appliedWindows[i];
+      $(id).disabled = !active || !appliedWindows[i]?.cells[selectedCell]?.count;
+      $(id).onclick = () => reviewCell(i, selectedCell, $(id));
+    }
+  }
+
+  $("watch-save").onclick = () => {
+    const name = $("watch-name").value.trim();
+    if (!name) { $("watch-name").focus(); return; }
+    try {
+      const saved = readWatches();
+      const previous = saved.findIndex(item => item.name === name);
+      if (previous >= 0 && $("watch-list").value !== name &&
+          !confirm("已有同名复盘，更新它的位置、时段和备注？")) return;
+      const item = {name, note:$("watch-note").value, cell:selectedCell,
+        ranges:appliedRanges, omit:omitLowerEdge.checked, period:activePeriod};
+      if (previous >= 0) saved[previous] = item;
+      else saved.push(item);
+      localStorage.setItem(watchKey(), JSON.stringify(saved));
+      refreshWatchList();
+      $("watch-list").value = name;
+      $("watch-message").textContent = "已保存本次热图实际显示的位置和时段。";
+    } catch { $("watch-message").textContent = "保存失败，请检查浏览器存储。"; }
+  };
+
+  $("watch-list").onchange = () => {
+    if (!$("watch-list").value) { clearWatchForm(); return; }
+    try {
+      const item = readWatches().find(entry => entry.name === $("watch-list").value);
+      const {fps,frames} = card.camera;
+      if (!item || !Number.isInteger(item.cell) || item.cell < 0 || item.cell >= HEAT_COLUMNS*HEAT_ROWS ||
+          !Array.isArray(item.ranges) || ![1,2].includes(item.ranges.length) ||
+          !item.ranges.every(r => Array.isArray(r) && r.length === 2 && r.every(Number.isInteger) &&
+            r[0]>=0 && r[0]<r[1] && r[1]<=frames)) throw Error();
+      const [a,b] = item.ranges;
+      if (b && (b[0]<a[1] || b[1]-b[0]!==a[1]-a[0])) throw Error();
+      start.value = a[0]/fps; end.value = a[1]/fps;
+      compare.checked = Boolean(b);
+      compareFrom.value = b ? b[0]/fps : "";
+      setComparisonControls();
+      omitLowerEdge.checked = item.omit === true;
+      selectedCell = item.cell;
+      activePeriod = b && item.period === 1 ? 1 : 0;
+      appliedRanges = item.ranges;
+      $("watch-name").value = item.name;
+      $("watch-note").value = item.note || "";
+      $("heat-window-error").textContent = "";
+      renderWindows();
+      $("watch-message").textContent = "已恢复位置、时段和筛选。" + (item.note ? " 备注：" + item.note : "");
+    } catch { $("watch-message").textContent = "此条复盘记录无法恢复。"; }
+  };
 
   function applyWindow() {
     let windows;
@@ -181,7 +281,7 @@ function setupCameraHeatmap(cards) {
     $("heat-comparison-note").hidden = !isComparison;
     appliedWindows = appliedRanges.map(([first, last]) =>
       heatmapForFrames(card.frames, card.camera, first, last, omitLowerEdge.checked));
-    selectedCell = null;
+    updateWatch();
     evidence.close();
     appliedWindows.forEach((heat, i) => {
       const panel = panels[i];
@@ -247,7 +347,10 @@ function setupCameraHeatmap(cards) {
   }
 
   function selectCamera() {
+    selectedCell = null;
     card = byId.get(select.value);
+    clearWatchForm();
+    refreshWatchList();
     compare.checked = false;
     setComparisonControls();
     compare.disabled = card.camera.frames < 2;
