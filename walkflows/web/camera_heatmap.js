@@ -49,6 +49,7 @@ function heatmapForFrames(frames, camera, first, last, omitLowerEdge = false) {
   const cells = Array.from({length: HEAT_COLUMNS * HEAT_ROWS}, () => ({count: 0, frame: null, foot: null}));
   const lowerEdgeCells = Array(cells.length).fill(0);
   const evidenceAtEdge = new Set();
+  const samples = cells.map(() => []);
   let observations = 0, excluded = 0, lowerEdge = 0;
   for (const [frame, rows] of frames) {
     if (frame < first || frame >= last) continue;
@@ -76,6 +77,10 @@ function heatmapForFrames(frames, camera, first, last, omitLowerEdge = false) {
       }
       const cell = cells[index];
       cell.count++;
+      const moments = samples[index];
+      if (!moments.length || moments[moments.length - 1].frame !== frame) {
+        moments.push({frame, foot:[x,y], atEdge});
+      }
       if (cell.frame === null || frame < cell.frame) {
         cell.frame = frame;
         cell.foot = [x, y];
@@ -85,7 +90,20 @@ function heatmapForFrames(frames, camera, first, last, omitLowerEdge = false) {
       observations++;
     }
   }
-  return {bounds, cells, observations, excluded, lowerEdge, lowerEdgeCells, evidenceAtEdge, omitLowerEdge, frameCount: Math.max(0, last - first)};
+  const evidenceSamples = samples.map(moments => {
+    moments.sort((a,b) => a.frame - b.frame);
+    if (moments.length < 2) return moments;
+    const first = moments[0], last = moments[moments.length - 1];
+    const gap = Math.max(1, Math.ceil(camera.fps));
+    if (last.frame - first.frame < gap) return [first];
+    const interior = moments.filter(m => m.frame - first.frame >= gap && last.frame - m.frame >= gap);
+    if (!interior.length) return [first, last];
+    const midpoint = (first.frame + last.frame) / 2;
+    const middle = interior.reduce((best, m) =>
+      Math.abs(m.frame - midpoint) < Math.abs(best.frame - midpoint) ? m : best);
+    return [first, middle, last];
+  });
+  return {bounds, cells, evidenceSamples, observations, excluded, lowerEdge, lowerEdgeCells, evidenceAtEdge, omitLowerEdge, frameCount: Math.max(0, last - first)};
 }
 
 function largestHeatChanges(before, after) {
@@ -154,9 +172,9 @@ function setupCameraHeatmap(cards) {
     updateWatch();
     draw();
     if (!cell.count) { evidence.close(); return; }
-    evidence.show(card, cell, appliedWindows[panelIndex].bounds, index,
+    evidence.show(card, appliedWindows[panelIndex].evidenceSamples[index], appliedWindows[panelIndex].bounds, index,
       appliedWindows.length === 2 ? "时段 " + (panelIndex === 0 ? "A" : "B") : "所选时段",
-      trigger, appliedWindows[panelIndex].evidenceAtEdge.has(index));
+      trigger);
   }
 
   // Scope saved observations to this source, processing revision and grid geometry.
@@ -473,7 +491,31 @@ function setupHeatEvidence() {
       close(true);
     }
   });
-  function show(card, cell, bounds, index, windowLabel, trigger, atEdge) {
+  function show(card, moments, bounds, index, windowLabel, trigger) {
+    const picker = $("heat-evidence-moments");
+    picker.replaceChildren();
+    picker.hidden = moments.length < 2;
+    const buttons = moments.map((moment, i) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = (moment.frame / card.camera.fps).toFixed(2) + " 秒";
+      button.onclick = () => selectMoment(i);
+      picker.append(button);
+      return button;
+    });
+    function selectMoment(i) {
+      buttons.forEach((button,j) => button.setAttribute("aria-pressed", String(i === j)));
+      locate(card, moments[i], bounds, index, windowLabel, trigger);
+    }
+    selectMoment(0);
+    title.focus({preventScroll:true});
+    const box = panel.getBoundingClientRect();
+    if (window.matchMedia("(max-width: 1179px)").matches || box.bottom < 0 || box.top > window.innerHeight - 90) {
+      panel.scrollIntoView({block: "start", behavior: "instant"});
+    }
+  }
+
+  function locate(card, cell, bounds, index, windowLabel, trigger) {
     const {camera} = card;
     const source = card.video.src;
     const seconds = (cell.frame + .25) / camera.fps;
@@ -484,7 +526,7 @@ function setupHeatEvidence() {
     const timingHint = camera.video_source === "transcoded_preview"
       ? "使用转码播放副本，脚点按原录像帧率定位。"
       : "定位帧标出选中热格和估计脚点，可播放查看前后经过。";
-    $("heat-evidence-hint").textContent = (atEdge ? "该脚点贴近分析画面下缘，可能因人体被截断而偏移。 " : "") + timingHint;
+    $("heat-evidence-hint").textContent = (cell.atEdge ? "该脚点贴近分析画面下缘，可能因人体被截断而偏移。 " : "") + timingHint;
     stage.hidden = outline.hidden = point.hidden = true;
 
     const [left, top, width, height] = bounds;
@@ -506,11 +548,7 @@ function setupHeatEvidence() {
     video.pause();
     if (video.src !== source || video.error) video.src = source;
     else if (video.readyState >= HTMLMediaElement.HAVE_METADATA) seekFrame();
-    title.focus({preventScroll: true});
-    const box = panel.getBoundingClientRect();
-    if (window.matchMedia("(max-width: 1179px)").matches || box.bottom < 0 || box.top > window.innerHeight - 90) {
-      panel.scrollIntoView({block: "start", behavior: "instant"});
-    }
+
   }
   return {show, close};
 }

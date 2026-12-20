@@ -66,3 +66,10 @@ assert.equal(onlyEdge.observations, 0);
 assert.equal(onlyEdge.lowerEdge, 1);
 assert.equal(onlyEdge.frameCount, 1);
 console.log("Camera heatmap: ROI, equal frames, signed changes and reversible lower-edge filtering passed.");
+
+const scattered = new Map([7, 1, 0, 6, 3].map(frame => [frame,[row("",165,5), row("",166,5)]]));
+const scatteredHeat = cameraHeatmap(scattered,camera,0,4);
+assert.deepEqual(scatteredHeat.evidenceSamples[0].map(m => m.frame),[0,3,7]);
+assert.equal(scatteredHeat.cells[0].count,10);
+assert.deepEqual(onlyEdge.evidenceSamples[bottomLeft],[]);
+assert.deepEqual(cameraHeatmap(scattered,{...camera,fps:15},0,8/15).evidenceSamples[0].map(m=>m.frame),[0]);
