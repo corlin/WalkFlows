@@ -159,3 +159,60 @@ button:disabled{cursor:not-allowed}
 .heat-quality .hint{margin:0}
 
 #heat-evidence-moments button[aria-pressed="true"] { outline: 2px solid currentColor; outline-offset: -3px; font-weight: 700; }
+
+/* The fixed-camera comparison studio shares one canvas position across periods. */
+.studio-layout { display:grid; grid-template-columns:minmax(200px,250px) minmax(0,1fr); background:#162332; color:#edf4f7; border-radius:14px; overflow:clip }
+.studio-controls { padding:20px; background:#203143; min-width:0 }
+.studio-controls fieldset,.studio-controls .heat-control-group { display:grid; gap:10px; align-items:center }
+.studio-controls :is(input:not([type=checkbox]),select) { width:100%; max-width:100%; color:#172935; background:#f8fbfc }
+.studio-controls summary { cursor:pointer; padding:12px 0; font-weight:650 }
+.studio-controls .period-settings { border-top:1px solid #526171 }
+.studio-controls section { margin-top:16px; border-top:1px solid #526171 }
+.studio-controls section h3 { font-size:17px; margin:16px 0 10px }
+.studio-controls section label { display:grid; gap:5px }
+.studio-controls :is(p,label,summary) { font-size:14px }
+.studio-controls .hint { color:#c4d3df }
+.studio-controls .error { color:#ffd3a5 }
+.studio-controls p:empty { display:none }
+#heat-heading { display:flex; align-items:baseline; gap:12px; font-size:clamp(22px,3vw,32px) }
+#heat-heading span { color:#526579; font-size:14px; font-weight:500 }
+.studio-layout #heat-workspace { min-width:0; padding:16px; gap:12px; align-content:start }
+.studio-layout .heat-summary { min-width:0 }
+.studio-layout :is(.heat-scale,#heat-status,#heat-compare-status,#heat-backdrop) { color:#d4e1eb }
+.studio-layout .heat-scale { margin:0 0 8px }
+.studio-layout #heat-views.heat-comparison { display:block }
+.studio-layout .heat-period { display:block }
+.studio-layout .heat-period[hidden],.studio-layout .heat-period-picker[hidden] { display:none }
+.studio-layout .heat-period-picker { display:flex; gap:6px }
+.studio-layout .heat-period-picker button[aria-pressed=true] { background:#ffc263; border-color:#ffc263; color:#232728 }
+.studio-layout .heat-comparison[data-active-period="0"] #heat-compare-panel,
+.studio-layout .heat-comparison[data-active-period="1"] #heat-primary-panel,
+.studio-layout .heat-period h3 { display:none }
+.studio-layout :is(#heat-camera-canvas,#heat-compare-canvas) { width:100%; height:auto; max-height:none; border-radius:6px }
+.studio-layout #heat-evidence { color:#16263b; position:static }
+@media(min-width:1180px){
+  .studio-layout #heat-workspace.has-evidence { grid-template-columns:minmax(0,1.7fr) minmax(220px,1fr) }
+}
+@media(max-width:719px){
+  .studio-layout { display:flex; flex-direction:column }
+  .studio-controls { display:contents }
+  .studio-controls #heat-controls { padding:10px 12px; background:#203143; order:0 }
+  .studio-controls fieldset { display:flex; align-items:center; justify-content:space-between }
+  .studio-controls .heat-control-group { display:flex; align-items:center; gap:8px }
+  .studio-controls .period-settings { border:0 }
+  .studio-controls .period-settings[open] { width:100% }
+  .studio-controls .heat-time-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .studio-controls section { order:3; padding:0 12px 12px; margin:0 }
+  .studio-layout #heat-workspace { order:2; padding:10px }
+  .studio-controls :is(#heat-comparison-note,#heat-window-error) { order:1; margin:0 12px }
+}
+@media(max-width:719px){
+  .review-page main { padding:10px }
+  .review-page .camera-heatmap { padding:8px }
+  .studio-controls #heat-fieldset { display:flex; gap:4px 10px }
+  .studio-controls .period-settings:not([open]) summary { padding:8px 0 }
+  .studio-controls #heat-comparison-note { font-size:13px }
+  .studio-layout .heat-scale { font-size:13px }
+  .studio-layout .heat-links { display:flex; flex-wrap:nowrap; overflow-x:auto; padding-bottom:4px }
+  .studio-layout .heat-links button { flex:0 0 auto; max-width:78%; }
+}

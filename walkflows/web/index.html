@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WalkFlows 多摄像头复核</title><link rel="stylesheet" href="/style.css"></head>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>WalkFlows 门店热力图</title><link rel="stylesheet" href="/style.css"></head>
 <body class="review-page">
 <main>
 <a class="skip-link" href="#heatmap">跳到热力图</a>
@@ -12,9 +12,11 @@
 </header>
 <section id="heatmap" class="camera-heatmap" aria-labelledby="heat-heading">
   <div class="heat-heading-row">
-    <h2 id="heat-heading">热力图</h2>
+    <h2 id="heat-heading">同地复看<span>门店热力图</span></h2>
     <a class="floor-link" href="#floor">共同平面热图</a>
   </div>
+  <div class="studio-layout">
+  <aside class="studio-controls" aria-label="复盘设置">
   <form id="heat-controls">
     <fieldset id="heat-fieldset" disabled>
       <div class="heat-control-group">
@@ -22,19 +24,37 @@
         <span id="heat-single-camera" hidden></span>
         <label class="heat-compare-toggle"><input id="heat-compare" type="checkbox"> 对比两个时段</label>
       </div>
-      <div class="heat-control-group heat-time-fields">
+      <details class="period-settings"><summary>设置时间范围</summary><div class="heat-control-group heat-time-fields">
         <label>A 开始（秒） <input id="heat-start" type="number" min="0" step="any" required></label>
         <label>A 结束（秒） <input id="heat-end" type="number" min="0" step="any" required></label>
         <label id="heat-compare-timing" hidden>B 开始（秒） <input id="heat-compare-start" type="number" min="0" step="any" required disabled></label>
         <button type="submit">更新热图</button>
-      </div>
+      </div></details>
     </fieldset>
   </form>
   <p id="heat-window-error" class="error" role="status"></p>
   <p id="heat-comparison-note" class="hint" hidden>同一机位、同帧数、同色标。</p>
-  <p class="hint heat-scale"><span aria-hidden="true"></span> 0–100 条观察／百帧</p>
+  <section aria-labelledby="watch-heading">
+    <h3 id="watch-heading">位置复盘</h3>
+    <label>已存位置 <select id="watch-list"><option value="">选择本录像的位置</option></select></label>
+    <p id="watch-context" aria-live="polite">点选一个热格，可比较同一位置并保存复盘。</p>
+    <div id="watch-actions" hidden>
+      <button type="button" id="watch-a">看 A 原片</button>
+      <button type="button" id="watch-b" hidden>看 B 原片</button>
+      <details><summary>解释这次观察</summary><p id="watch-explanation"></p></details>
+      <details><summary>保存到此浏览器</summary>
+        <label>位置名称 <input id="watch-name" maxlength="48" placeholder="例如入口花台"></label>
+        <label>复盘备注 <input id="watch-note" maxlength="240"></label>
+        <button type="button" id="watch-save">保存位置和时段</button>
+      </details>
+    </div>
+    <p id="watch-message" role="status"></p>
+  </section>
+  </aside>
   <div id="heat-workspace">
   <div class="heat-summary">
+  <p class="hint heat-scale"><span aria-hidden="true"></span> 0–100 条观察／百帧</p>
+
   <div class="heat-period-picker" id="heat-period-picker" role="group" aria-label="切换热图时段" hidden>
     <button type="button" id="heat-period-a" aria-pressed="true" aria-controls="heat-primary-panel">时段 A</button>
     <button type="button" id="heat-period-b" aria-pressed="false" aria-controls="heat-compare-panel">时段 B</button>
@@ -53,22 +73,6 @@
       <div id="heat-compare-links" class="heat-links" aria-label="回看时段 B 的主要热区"></div>
     </div>
   </div>
-  <section aria-labelledby="watch-heading">
-    <h3 id="watch-heading">位置复盘</h3>
-    <label>已存位置 <select id="watch-list"><option value="">选择本录像的位置</option></select></label>
-    <p id="watch-context" aria-live="polite">点选一个热格，可比较同一位置并保存复盘。</p>
-    <div id="watch-actions" hidden>
-      <button type="button" id="watch-a">看 A 原片</button>
-      <button type="button" id="watch-b" hidden>看 B 原片</button>
-      <details><summary>解释这次观察</summary><p id="watch-explanation"></p></details>
-      <details><summary>保存到此浏览器</summary>
-        <label>位置名称 <input id="watch-name" maxlength="48" placeholder="例如入口花台"></label>
-        <label>复盘备注 <input id="watch-note" maxlength="240"></label>
-        <button type="button" id="watch-save">保存位置和时段</button>
-      </details>
-    </div>
-    <p id="watch-message" role="status"></p>
-  </section>
   <p id="heat-backdrop" class="hint"></p>
   </div>
   <section id="heat-evidence" aria-labelledby="heat-evidence-title" hidden>
@@ -83,6 +87,7 @@
     </div>
     <p class="hint" id="heat-evidence-hint"></p>
   </section>
+  </div>
   </div>
   <div id="heat-changes" hidden>
     <h3>活动变化最大的区域</h3>
